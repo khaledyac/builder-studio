@@ -82,17 +82,25 @@ def scheduled_at(task: tasks_v2.Task) -> datetime:
 
 
 class Target:
-    """A local HTTP target. Records the body of every request it receives, and when."""
+    """A local HTTP target. Records the body of every request it accepts, and when it arrived."""
 
     def __init__(self) -> None:
         self.bodies: list[bytes] = []
         self.arrived_at: list[float] = []
         self.received = threading.Event()
+        self.failures: list[int | None] = []
+        """How to fail the next requests, in order, before accepting any: with a status, or, for
+        `None`, by hanging up without an answer."""
         target = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self) -> None:
                 body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                if target.failures:
+                    if (status := target.failures.pop(0)) is not None:
+                        self.send_response(status)
+                        self.end_headers()
+                    return
                 target.bodies.append(body)
                 target.arrived_at.append(time.monotonic())
                 target.received.set()
@@ -277,3 +285,22 @@ def test_the_local_queue_waits_in_real_time_by_default(target: Target) -> None:
     assert target.received.wait(timeout=5)
     assert target.arrived_at[0] - start >= 0.05
     assert AgentStep.model_validate_json(target.bodies[0]) == step
+
+
+@pytest.mark.parametrize("failure", [503, None], ids=["refused", "hung-up"])
+def test_a_step_the_local_target_failed_can_be_queued_again(
+    target: Target, failure: int | None
+) -> None:
+    # Cloud Tasks retries a failed delivery itself. The local queue doesn't, so a retry must
+    # not be dropped as if the step had been delivered.
+    harness = LocalHttpHarness(target)
+    target.failures = [failure]
+    step = agent_step()
+
+    harness.queue.enqueue(step)
+    harness.advance(timedelta(0))
+    assert harness.delivered() == []
+
+    harness.queue.enqueue(step)
+    harness.advance(timedelta(0))
+    assert harness.delivered() == [step]

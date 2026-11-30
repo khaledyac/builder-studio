@@ -1,14 +1,18 @@
 """The Cloud Tasks queue: one HTTP task per step, called with an OIDC token."""
 
+import logging
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
+from google.api_core.exceptions import AlreadyExists
 from google.cloud import tasks_v2
 
 from studio.contracts.agent_step import AgentStep
 from studio.tasks.queue import TasksSettings
+
+logger = logging.getLogger(__name__)
 
 
 class CloudTasksSettings(TasksSettings):
@@ -56,4 +60,12 @@ class CloudTasksQueue:
                 body=step.model_dump_json().encode(),
             ),
         )
-        self._client.create_task(parent=parent, task=task)
+        try:
+            self._client.create_task(parent=parent, task=task)
+        except AlreadyExists:
+            # A task with this name exists or ran recently: the step is already queued.
+            logger.info(
+                "Step %s is already queued, so it was dropped.",
+                step.idempotency_key,
+                extra=step.context.model_dump(),
+            )

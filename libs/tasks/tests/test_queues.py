@@ -190,3 +190,26 @@ def test_a_step_waits_for_its_delay(harness: Harness) -> None:
 
     harness.advance(timedelta(seconds=1))
     assert harness.delivered() == [step]
+
+
+def test_a_retry_with_the_same_key_is_dropped(harness: Harness) -> None:
+    step = agent_step()
+    retry = agent_step(text="The same step, sent again by a retry.")
+
+    harness.queue.enqueue(step)
+    harness.queue.enqueue(retry)
+    harness.advance(timedelta(0))
+
+    assert harness.delivered() == [step]
+
+
+def test_a_retry_after_delivery_is_dropped_too(harness: Harness) -> None:
+    step = agent_step()
+    retry = agent_step(text="The same step, sent again by a retry.")
+
+    harness.queue.enqueue(step)
+    harness.advance(timedelta(0))
+    harness.queue.enqueue(retry)
+    harness.advance(timedelta(0))
+
+    assert harness.delivered() == [step]

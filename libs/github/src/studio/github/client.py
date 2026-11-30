@@ -1,0 +1,71 @@
+"""The GitHub REST API, called with an installation token."""
+
+from collections.abc import Callable
+from types import TracebackType
+from typing import Self
+
+import httpx2
+from pydantic import BaseModel, SecretStr
+
+from studio.github.models import NewRepo, Repo
+
+API_URL = "https://api.github.com"
+API_VERSION = "2026-03-10"
+
+
+class GitHubApi:
+    """What every GitHub caller shares: the API's headers, its errors, and response parsing.
+
+    `bearer` gives the token for each request's `Authorization` header.
+    """
+
+    def __init__(self, bearer: Callable[[], str], transport: httpx2.BaseTransport | None) -> None:
+        def authorize(request: httpx2.Request) -> httpx2.Request:
+            request.headers["Authorization"] = f"Bearer {bearer()}"
+            return request
+
+        self._http = httpx2.Client(
+            base_url=API_URL,
+            headers={
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": API_VERSION,
+                "User-Agent": "builder-studio",
+            },
+            auth=authorize,
+            transport=transport,
+            timeout=30,
+        )
+
+    def close(self) -> None:
+        self._http.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self.close()
+
+    def _call[M: BaseModel](
+        self, model: type[M], method: str, path: str, body: BaseModel | None = None
+    ) -> M:
+        payload = None if body is None else body.model_dump(mode="json", exclude_none=True)
+        response = self._http.request(method, path, json=payload)
+        return model.model_validate_json(response.content)
+
+
+class GitHubClient(GitHubApi):
+    """Repos, issues, pull requests and check runs, with an installation token."""
+
+    def __init__(self, token: SecretStr, *, transport: httpx2.BaseTransport | None = None) -> None:
+        super().__init__(token.get_secret_value, transport)
+
+    def create_repo(self, org: str, repo: NewRepo) -> Repo:
+        return self._call(Repo, "POST", f"/orgs/{org}/repos", repo)
+
+    def get_repo(self, repo: str) -> Repo:
+        return self._call(Repo, "GET", f"/repos/{repo}")

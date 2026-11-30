@@ -4,7 +4,12 @@ Responses keep only the fields the platform needs and ignore the rest. Requests 
 fields, so a misspelled one fails instead of being dropped.
 """
 
-from pydantic import BaseModel, ConfigDict
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, StringConstraints
+
+type OrgName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9-]+$")]
+"""A GitHub organisation, the owner part of the contracts' `RepoName` (`owner/name`)."""
 
 
 class GitHubResponse(BaseModel):

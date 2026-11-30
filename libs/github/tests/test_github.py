@@ -8,7 +8,7 @@ from collections.abc import Iterator
 
 import httpx2
 import pytest
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 
 from studio.github.client import GitHubClient, GitHubError
 from studio.github.fixtures import REDACTED, ReplayTransport
@@ -52,3 +52,24 @@ def test_sends_the_installation_token_and_pins_the_api_version(
     assert sent.headers["Authorization"] == f"Bearer {REDACTED}"
     assert sent.headers["X-GitHub-Api-Version"] == "2026-03-10"
     assert sent.headers["Accept"] == "application/vnd.github+json"
+
+
+@pytest.mark.parametrize(
+    "repo", ["staff-requests", f"{ORG}/staff-requests/issues", f"{ORG}/../orgs"]
+)
+def test_refuses_a_malformed_repo_name_before_calling_github(
+    client: GitHubClient, transport: ReplayTransport, repo: str
+) -> None:
+    with pytest.raises(ValidationError):
+        client.get_repo(repo)
+
+    assert transport.requests == []
+
+
+def test_refuses_a_malformed_org_name_before_calling_github(
+    client: GitHubClient, transport: ReplayTransport
+) -> None:
+    with pytest.raises(ValidationError):
+        client.create_repo(f"{ORG}/..", NewRepo(name="holiday-planner"))
+
+    assert transport.requests == []

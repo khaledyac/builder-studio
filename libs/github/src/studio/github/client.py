@@ -5,12 +5,17 @@ from types import TracebackType
 from typing import Self
 
 import httpx2
-from pydantic import BaseModel, SecretStr
+from pydantic import BaseModel, SecretStr, TypeAdapter
 
-from studio.github.models import NewRepo, Repo
+from studio.contracts.registry import RepoName
+from studio.github.models import NewRepo, OrgName, Repo
 
 API_URL = "https://api.github.com"
 API_VERSION = "2026-03-10"
+
+# Names go into URL paths: validated, so a `/` or `..` can't reach another endpoint.
+_ORG = TypeAdapter[str](OrgName)
+_REPO = TypeAdapter[str](RepoName)
 
 
 class GitHubError(Exception):
@@ -61,6 +66,14 @@ class GitHubApi:
     ) -> None:
         self.close()
 
+    @staticmethod
+    def _org(org: str) -> str:
+        return f"/orgs/{_ORG.validate_python(org)}"
+
+    @staticmethod
+    def _repo(repo: str) -> str:
+        return f"/repos/{_REPO.validate_python(repo)}"
+
     def _call[M: BaseModel](
         self, model: type[M], method: str, path: str, body: BaseModel | None = None
     ) -> M:
@@ -77,8 +90,9 @@ class GitHubClient(GitHubApi):
     def __init__(self, token: SecretStr, *, transport: httpx2.BaseTransport | None = None) -> None:
         super().__init__(token.get_secret_value, transport)
 
-    def create_repo(self, org: str, repo: NewRepo) -> Repo:
-        return self._call(Repo, "POST", f"/orgs/{org}/repos", repo)
+    def create_repo(self, org: OrgName, repo: NewRepo) -> Repo:
+        """Needs a token for the whole installation (`GitHubApp.org_token`): the repo is new."""
+        return self._call(Repo, "POST", f"{self._org(org)}/repos", repo)
 
-    def get_repo(self, repo: str) -> Repo:
-        return self._call(Repo, "GET", f"/repos/{repo}")
+    def get_repo(self, repo: RepoName) -> Repo:
+        return self._call(Repo, "GET", self._repo(repo))

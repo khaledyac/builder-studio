@@ -162,7 +162,10 @@ type Harness = CloudTasksHarness | LocalHttpHarness
 @pytest.fixture
 def target() -> Iterator[Target]:
     target = Target()
-    threading.Thread(target=target.server.serve_forever, daemon=True).start()
+    # A short poll interval, so shutting the server down takes milliseconds, not half a second.
+    threading.Thread(
+        target=target.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+    ).start()
     yield target
     target.server.shutdown()
     target.server.server_close()

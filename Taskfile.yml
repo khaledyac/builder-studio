@@ -9,6 +9,8 @@ includes:
 vars:
   # Locked versions, with every workspace package installed.
   UV_RUN: uv run --all-packages --locked
+  # The local stack. COMPOSE_PROJECT_NAME and the DEV_*_PORT variables override its name and ports.
+  COMPOSE: docker compose --file dev/compose.yaml
 
 tasks:
   default:
@@ -30,14 +32,19 @@ tasks:
       - "{{.UV_RUN}} pre-commit install --install-hooks"
 
   dev:
-    desc: Start the local stack
+    desc: Start the local stack, and wait until every service is healthy
     cmds:
-      - echo "No local stack yet. Step 03 adds it."
+      - "{{.COMPOSE}} up --detach --wait --remove-orphans"
 
   dev-down:
-    desc: Stop the local stack
+    desc: Stop the local stack, and remove its containers, volumes and network
     cmds:
-      - echo "No local stack yet. Step 03 adds it."
+      - "{{.COMPOSE}} down --volumes --remove-orphans"
+
+  dev-logs:
+    desc: Show the local stack's logs (task dev-logs -- --follow pubsub)
+    cmds:
+      - "{{.COMPOSE}} logs {{.CLI_ARGS}}"
 
   fmt:
     desc: Format and auto-fix the Python and web code
@@ -62,6 +69,12 @@ tasks:
     cmds:
       - "{{.UV_RUN}} pytest"
       - task: web:test
+
+  test-integration:
+    desc: Run the integration tests against the local stack (start it with task dev)
+    deps: [install]
+    cmds:
+      - "{{.UV_RUN}} pytest tests/integration"
 
   contracts-gen:
     desc: Regenerate the JSON Schemas, OpenAPI and TypeScript types from the Pydantic contracts
@@ -89,6 +102,14 @@ tasks:
       - >-
         diff -r contracts/generated .task/contracts
         || (echo "The generated contract files are out of date: run task contracts-gen and commit the result." && exit 1)
+
+  github-record:
+    desc: Record the GitHub client's fixtures from the sandbox org (needs the sandbox app's credentials)
+    deps: [install]
+    env:
+      GITHUB_FIXTURES: record
+    cmds:
+      - "{{.UV_RUN}} pytest libs/github {{.CLI_ARGS}}"
 
   tf-validate:
     desc: Run fmt, validate and the security scan on the Terraform

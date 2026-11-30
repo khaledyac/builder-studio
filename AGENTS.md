@@ -32,6 +32,7 @@ jobs/           review-runner, eval-runner (Cloud Run jobs)
 workspace/      workspace image and workspace API
 web/            Builder Studio UI
 infra/          terraform/modules (hub, edge, spoke), terraform/envs (hub-dev, hub-prod, spoke-<domain>)
+dev/            the local stack that task dev runs: emulators, Valkey and local stand-ins. Its integration tests are in tests/integration
 tests/          tests of the repo's own tooling, such as the secret-scanner self-test
 .github/        this repo's CI and the platform delivery pipeline
 .claude/skills/ the skills code assistants use: shipped with the plan, then kept current by builder-kit's agents layer (never edit them here)

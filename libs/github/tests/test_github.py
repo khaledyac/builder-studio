@@ -4,12 +4,17 @@ A replayed request must match its recording: method, URL and JSON body. So each 
 what the client sends.
 """
 
+import time
 from collections.abc import Iterator
+from datetime import UTC, datetime
 
 import httpx2
+import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
 from pydantic import SecretStr, ValidationError
 
+from studio.github.app import GitHubApp
 from studio.github.client import GitHubClient, GitHubError
 from studio.github.fixtures import REDACTED, ReplayTransport
 from studio.github.models import (
@@ -145,3 +150,34 @@ def test_creates_and_completes_a_check_run(client: GitHubClient) -> None:
         "completed",
         "failure",
     )
+
+
+def test_mints_a_token_scoped_to_one_repo(app: GitHubApp) -> None:
+    # The recorded request names the repo, so replaying fails unless the token is scoped to it.
+    token = app.repo_token(REPO)
+
+    assert token.token.get_secret_value() == REDACTED
+    assert token.expires_at == datetime(2026, 11, 30, 11, 0, tzinfo=UTC)
+
+
+def test_mints_a_token_for_the_whole_org_to_create_repos(app: GitHubApp) -> None:
+    # The recorded request names no repo: the token covers every repo the app can reach.
+    token = app.org_token(ORG)
+
+    assert token.expires_at == datetime(2026, 11, 30, 11, 0, tzinfo=UTC)
+
+
+def test_authenticates_as_the_app_with_a_short_lived_jwt(
+    app: GitHubApp, transport: ReplayTransport, client_id: str, private_key: rsa.RSAPrivateKey
+) -> None:
+    app.org_token(ORG)
+
+    assert len(transport.requests) == 2
+    for sent in transport.requests:
+        scheme, token = sent.headers["Authorization"].split(" ")
+        # Checks the RS256 signature with the app's public key, the issuer, and that the JWT is
+        # valid now: issued in the past, not yet expired.
+        claims = jwt.decode(token, private_key.public_key(), algorithms=["RS256"], issuer=client_id)
+        assert scheme == "Bearer"
+        # GitHub refuses a JWT that expires more than 10 minutes into the future.
+        assert claims["exp"] <= time.time() + 600

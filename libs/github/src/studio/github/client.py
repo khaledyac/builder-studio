@@ -82,11 +82,11 @@ class GitHubApi:
 
     @staticmethod
     def _org(org: str) -> str:
-        return f"/orgs/{_ORG.validate_python(org)}"
+        return _ORG.validate_python(org)
 
     @staticmethod
     def _repo(repo: str) -> str:
-        return f"/repos/{_REPO.validate_python(repo)}"
+        return _REPO.validate_python(repo)
 
     def _call[M: BaseModel](
         self, model: type[M], method: str, path: str, body: BaseModel | None = None
@@ -106,38 +106,38 @@ class GitHubClient(GitHubApi):
 
     def create_repo(self, org: OrgName, repo: NewRepo) -> Repo:
         """Needs a token for the whole installation (`GitHubApp.org_token`): the repo is new."""
-        return self._call(Repo, "POST", f"{self._org(org)}/repos", repo)
+        return self._call(Repo, "POST", f"/orgs/{self._org(org)}/repos", repo)
 
     def get_repo(self, repo: RepoName) -> Repo:
-        return self._call(Repo, "GET", self._repo(repo))
+        return self._call(Repo, "GET", f"/repos/{self._repo(repo)}")
 
     def create_issue(self, repo: RepoName, issue: NewIssue) -> Issue:
-        return self._call(Issue, "POST", f"{self._repo(repo)}/issues", issue)
+        return self._call(Issue, "POST", f"/repos/{self._repo(repo)}/issues", issue)
 
     def update_issue(self, repo: RepoName, number: int, update: IssueUpdate) -> Issue:
-        return self._call(Issue, "PATCH", f"{self._repo(repo)}/issues/{number}", update)
+        return self._call(Issue, "PATCH", f"/repos/{self._repo(repo)}/issues/{number}", update)
 
     def create_comment(self, repo: RepoName, number: int, body: str) -> Comment:
         """Comments on an issue or a pull request: GitHub treats both as issues here."""
-        path = f"{self._repo(repo)}/issues/{number}/comments"
+        path = f"/repos/{self._repo(repo)}/issues/{number}/comments"
         return self._call(Comment, "POST", path, CommentBody(body=body))
 
     def update_comment(self, repo: RepoName, comment_id: int, body: str) -> Comment:
-        path = f"{self._repo(repo)}/issues/comments/{comment_id}"
+        path = f"/repos/{self._repo(repo)}/issues/comments/{comment_id}"
         return self._call(Comment, "PATCH", path, CommentBody(body=body))
 
     def create_pull_request(self, repo: RepoName, pull: NewPullRequest) -> PullRequest:
-        return self._call(PullRequest, "POST", f"{self._repo(repo)}/pulls", pull)
+        return self._call(PullRequest, "POST", f"/repos/{self._repo(repo)}/pulls", pull)
 
     def get_pull_request(self, repo: RepoName, number: int) -> PullRequest:
-        return self._call(PullRequest, "GET", f"{self._repo(repo)}/pulls/{number}")
+        return self._call(PullRequest, "GET", f"/repos/{self._repo(repo)}/pulls/{number}")
 
     def create_check_run(self, repo: RepoName, check: NewCheckRun) -> CheckRun:
         """Only a GitHub App can create check runs: personal tokens can't."""
-        return self._call(CheckRun, "POST", f"{self._repo(repo)}/check-runs", check)
+        return self._call(CheckRun, "POST", f"/repos/{self._repo(repo)}/check-runs", check)
 
     def update_check_run(
         self, repo: RepoName, check_run_id: int, update: CheckRunUpdate
     ) -> CheckRun:
-        path = f"{self._repo(repo)}/check-runs/{check_run_id}"
+        path = f"/repos/{self._repo(repo)}/check-runs/{check_run_id}"
         return self._call(CheckRun, "PATCH", path, update)

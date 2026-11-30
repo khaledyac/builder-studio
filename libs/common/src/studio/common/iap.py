@@ -2,6 +2,8 @@
 
 IAP sends an ES256-signed JWT in the `x-goog-iap-jwt-assertion` header. `IapVerifier` checks its
 signature against IAP's public keys, then its audience, issuer and expiry, and returns the user.
+Locally, a stand-in for IAP signs the tokens with its own key, which is trusted only when
+`ENV=local`.
 """
 
 import logging
@@ -69,8 +71,10 @@ class IapIdentity(BaseModel):
 
 
 class IapSettings(BaseSettings):
-    """Read from environment variables: `ENV`, `IAP_AUDIENCE`, `IAP_ISSUER`, `IAP_GROUPS_CLAIM`
-    and `IAP_LOCAL_JWKS_URL`."""
+    """Read from environment variables (`ENV`, `IAP_AUDIENCE`, `IAP_GROUPS_CLAIM`, ...).
+
+    Each backend has its own audience, so `IAP_AUDIENCE` has no default.
+    """
 
     model_config = SettingsConfigDict(
         env_prefix="IAP_", frozen=True, extra="ignore", validate_by_name=True

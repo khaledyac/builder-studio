@@ -258,12 +258,14 @@ def test_from_settings_trusts_the_key_the_local_stand_in_serves(stand_in_keys: A
     assert IapVerifier.from_settings(settings).verify(sign(key=LOCAL_KEY)).user_id == USER_ID
 
 
-def whoami(verifier: IapVerifier) -> TestClient:
+def whoami(iap: IapVerifier) -> TestClient:
     """A placeholder service behind IAP that shows who is signed in."""
     app = FastAPI()
 
     @app.get("/whoami")
-    def show(identity: Annotated[IapIdentity, Depends(verifier.identity)]) -> IapIdentity:  # pyright: ignore[reportUnusedFunction]
+    def show(  # pyright: ignore[reportUnusedFunction]
+        identity: Annotated[IapIdentity, Depends(iap.identity)],
+    ) -> IapIdentity:
         return identity
 
     return TestClient(app)

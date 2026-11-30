@@ -8,7 +8,6 @@ import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
 
-import httpx2
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -16,7 +15,7 @@ from pydantic import SecretStr, ValidationError
 
 from studio.github.app import GitHubApp
 from studio.github.client import GitHubClient, GitHubError
-from studio.github.fixtures import REDACTED, ReplayTransport
+from studio.github.fixtures import REDACTED, FixtureTransport, recording
 from studio.github.models import (
     CheckRunOutput,
     CheckRunUpdate,
@@ -34,8 +33,18 @@ HEAD_SHA = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
 
 
 @pytest.fixture
-def client(transport: httpx2.BaseTransport) -> Iterator[GitHubClient]:
-    with GitHubClient(SecretStr(REDACTED), transport=transport) as client:
+def token(client_id: str, private_key_pem: SecretStr) -> SecretStr:
+    """The client's token: a placeholder when replaying. Recording mints a real one, live and
+    unrecorded, so each fixture holds only the calls its test makes."""
+    if not recording():
+        return SecretStr(REDACTED)
+    with GitHubApp(client_id, private_key_pem) as app:
+        return app.org_token(ORG).token
+
+
+@pytest.fixture
+def client(token: SecretStr, transport: FixtureTransport) -> Iterator[GitHubClient]:
+    with GitHubClient(token, transport=transport) as client:
         yield client
 
 
@@ -60,19 +69,19 @@ def test_reading_a_missing_repo_raises_not_found(client: GitHubClient) -> None:
 
 
 def test_sends_the_installation_token_and_pins_the_api_version(
-    client: GitHubClient, transport: ReplayTransport
+    client: GitHubClient, transport: FixtureTransport, token: SecretStr
 ) -> None:
     client.get_repo(REPO)
 
     (sent,) = transport.requests
-    assert sent.headers["Authorization"] == f"Bearer {REDACTED}"
+    assert sent.headers["Authorization"] == f"Bearer {token.get_secret_value()}"
     assert sent.headers["X-GitHub-Api-Version"] == "2026-03-10"
     assert sent.headers["Accept"] == "application/vnd.github+json"
 
 
 @pytest.mark.parametrize("repo", ["staff-requests", f"{REPO}/issues", f"{ORG}/../orgs"])
 def test_refuses_a_malformed_repo_name_before_calling_github(
-    client: GitHubClient, transport: ReplayTransport, repo: str
+    client: GitHubClient, transport: FixtureTransport, repo: str
 ) -> None:
     with pytest.raises(ValidationError):
         client.get_repo(repo)
@@ -81,7 +90,7 @@ def test_refuses_a_malformed_repo_name_before_calling_github(
 
 
 def test_refuses_a_malformed_org_name_before_calling_github(
-    client: GitHubClient, transport: ReplayTransport
+    client: GitHubClient, transport: FixtureTransport
 ) -> None:
     with pytest.raises(ValidationError):
         client.create_repo(f"{ORG}/..", NewRepo(name="holiday-planner"))
@@ -168,7 +177,7 @@ def test_mints_a_token_for_the_whole_org_to_create_repos(app: GitHubApp) -> None
 
 
 def test_authenticates_as_the_app_with_a_short_lived_jwt(
-    app: GitHubApp, transport: ReplayTransport, client_id: str, private_key: rsa.RSAPrivateKey
+    app: GitHubApp, transport: FixtureTransport, client_id: str, private_key: rsa.RSAPrivateKey
 ) -> None:
     app.org_token(ORG)
 

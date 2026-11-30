@@ -1355,6 +1355,7 @@ source = { editable = "libs/github" }
 dependencies = [
     { name = "httpx2" },
     { name = "pydantic" },
+    { name = "pydantic-settings" },
     { name = "pyjwt", extra = ["crypto"] },
     { name = "studio-contracts" },
 ]
@@ -1363,6 +1364,7 @@ dependencies = [
 requires-dist = [
     { name = "httpx2", specifier = ">=2.16.2" },
     { name = "pydantic", specifier = ">=2.14.4" },
+    { name = "pydantic-settings", specifier = ">=2.16.3" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.15.1" },
     { name = "studio-contracts", editable = "contracts" },
 ]

@@ -6,6 +6,7 @@ requires-python = ">=3.14,<3.15"
 dependencies = [
   "httpx2>=2.16.2",
   "pydantic>=2.14.4",
+  "pydantic-settings>=2.16.3",
   "pyjwt[crypto]>=2.15.1", # signs the app's JWT (RS256)
   "studio-contracts",
 ]

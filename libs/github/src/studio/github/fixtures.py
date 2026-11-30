@@ -1,14 +1,20 @@
-"""Recorded GitHub responses for tests, replayed at the HTTP transport boundary.
+"""Recorded GitHub responses for tests, at the HTTP transport boundary.
 
 A fixture file is a JSON list of interactions: a request (method, URL and JSON body) and the
-response GitHub gave it (status and JSON body). Replaying never touches the network: a request
-that isn't in the file fails loudly.
+response GitHub gave it (status and JSON body). Headers aren't recorded, so neither are the JWT
+and tokens sent with each request.
+
+Tests replay by default, and replaying never touches the network: a request that isn't in the
+file fails loudly. `GITHUB_FIXTURES=record` records from the sandbox org instead, replacing any
+token GitHub returns with `REDACTED`.
 """
 
 from pathlib import Path
+from typing import Literal
 
 import httpx2
 from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter
+from pydantic_settings import BaseSettings
 
 
 class _Recorded(BaseModel):
@@ -70,3 +76,53 @@ class ReplayTransport(httpx2.BaseTransport):
             f"No recorded response for {sent.method} {sent.url}{body} in {self.path}. "
             "Record it from the sandbox org: see 'GitHub fixtures' in docs/dev.md."
         )
+
+
+def _redacted(body: JsonValue) -> JsonValue:
+    # GitHub returns a token as a top-level `token`, as when minting an installation token.
+    if isinstance(body, dict) and "token" in body:
+        return {**body, "token": REDACTED}
+    return body
+
+
+class RecordingTransport(httpx2.BaseTransport):
+    """Sends each request on to GitHub, and writes it with its response to `path`."""
+
+    def __init__(self, path: Path, upstream: httpx2.BaseTransport | None = None) -> None:
+        self.path = path
+        self.requests: list[httpx2.Request] = []
+        """Every request sent, for tests that check what was sent."""
+        self._upstream = upstream or httpx2.HTTPTransport()
+        self._recorded: list[Interaction] = []
+
+    def handle_request(self, request: httpx2.Request) -> httpx2.Response:
+        self.requests.append(request)
+        response = self._upstream.handle_request(request)
+        content = response.read()
+        body = _JSON.validate_json(content) if content else None
+        recorded = RecordedResponse(status=response.status_code, body=_redacted(body))
+        self._recorded.append(Interaction(request=recorded_request(request), response=recorded))
+        dumped = _INTERACTIONS.dump_json(self._recorded, indent=2, exclude_none=True)
+        self.path.write_bytes(dumped + b"\n")
+        return response
+
+    def close(self) -> None:
+        self._upstream.close()
+
+
+class FixtureSettings(BaseSettings):
+    github_fixtures: Literal["replay", "record"] = "replay"
+    """`GITHUB_FIXTURES`. Only recording reaches GitHub, and it needs the sandbox app's
+    credentials."""
+
+
+def recording() -> bool:
+    return FixtureSettings().github_fixtures == "record"
+
+
+type FixtureTransport = ReplayTransport | RecordingTransport
+
+
+def fixture_transport(path: Path) -> FixtureTransport:
+    """Replays the fixtures in `path`, or records them when `GITHUB_FIXTURES=record`."""
+    return RecordingTransport(path) if recording() else ReplayTransport(path)

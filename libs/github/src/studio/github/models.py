@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from studio.contracts.common import BranchName
+from studio.contracts.common import BranchName, CommitSha
 
 type OrgName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9-]+$")]
 """A GitHub organisation, the owner part of the contracts' `RepoName` (`owner/name`)."""
@@ -105,3 +105,44 @@ class NewPullRequest(GitHubRequest):
     base: BranchName
     body: str | None = None
     draft: bool = False
+
+
+type CheckStatus = Literal["queued", "in_progress", "completed", "waiting", "requested", "pending"]
+type AppCheckStatus = Literal["queued", "in_progress", "completed"]
+"""The statuses an app can set. GitHub Actions sets the others."""
+type CheckConclusion = Literal[
+    "action_required", "cancelled", "failure", "neutral", "success", "skipped", "stale", "timed_out"
+]
+
+
+class CheckRun(GitHubResponse):
+    id: int
+    name: str
+    head_sha: str
+    status: CheckStatus
+    conclusion: CheckConclusion | None
+    html_url: str | None
+
+
+class CheckRunOutput(GitHubRequest):
+    title: str
+    summary: str
+    """Markdown."""
+    text: str | None = None
+    """Markdown, for the details."""
+
+
+class NewCheckRun(GitHubRequest):
+    name: str
+    head_sha: CommitSha
+    status: AppCheckStatus | None = None
+    conclusion: CheckConclusion | None = None
+    output: CheckRunOutput | None = None
+
+
+class CheckRunUpdate(GitHubRequest):
+    """Only the fields that are set change. A conclusion completes the run."""
+
+    status: AppCheckStatus | None = None
+    conclusion: CheckConclusion | None = None
+    output: CheckRunOutput | None = None

@@ -9,10 +9,13 @@ from pydantic import BaseModel, SecretStr, TypeAdapter
 
 from studio.contracts.registry import RepoName
 from studio.github.models import (
+    CheckRun,
+    CheckRunUpdate,
     Comment,
     CommentBody,
     Issue,
     IssueUpdate,
+    NewCheckRun,
     NewIssue,
     NewPullRequest,
     NewRepo,
@@ -128,3 +131,13 @@ class GitHubClient(GitHubApi):
 
     def get_pull_request(self, repo: RepoName, number: int) -> PullRequest:
         return self._call(PullRequest, "GET", f"{self._repo(repo)}/pulls/{number}")
+
+    def create_check_run(self, repo: RepoName, check: NewCheckRun) -> CheckRun:
+        """Only a GitHub App can create check runs: personal tokens can't."""
+        return self._call(CheckRun, "POST", f"{self._repo(repo)}/check-runs", check)
+
+    def update_check_run(
+        self, repo: RepoName, check_run_id: int, update: CheckRunUpdate
+    ) -> CheckRun:
+        path = f"{self._repo(repo)}/check-runs/{check_run_id}"
+        return self._call(CheckRun, "PATCH", path, update)

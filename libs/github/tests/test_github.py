@@ -12,10 +12,20 @@ from pydantic import SecretStr, ValidationError
 
 from studio.github.client import GitHubClient, GitHubError
 from studio.github.fixtures import REDACTED, ReplayTransport
-from studio.github.models import IssueUpdate, NewIssue, NewPullRequest, NewRepo
+from studio.github.models import (
+    CheckRunOutput,
+    CheckRunUpdate,
+    IssueUpdate,
+    NewCheckRun,
+    NewIssue,
+    NewPullRequest,
+    NewRepo,
+)
 
 ORG = "builder-studio-sandbox"
 REPO = f"{ORG}/staff-requests"
+HEAD_SHA = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+"""The commit at the head of `build/staff-requests` in the sandbox repo."""
 
 
 @pytest.fixture
@@ -114,3 +124,24 @@ def test_opens_and_reads_a_pull_request(client: GitHubClient) -> None:
     assert (opened.state, opened.draft, opened.merged) == ("open", False, False)
     assert (opened.head.ref, opened.base.ref) == ("build/staff-requests", "main")
     assert read == opened
+
+
+def test_creates_and_completes_a_check_run(client: GitHubClient) -> None:
+    started = client.create_check_run(
+        REPO, NewCheckRun(name="code-review", head_sha=HEAD_SHA, status="in_progress")
+    )
+    finding = CheckRunOutput(
+        title="1 finding", summary="The request form doesn't ask for a reason, as the spec says."
+    )
+    completed = client.update_check_run(
+        REPO,
+        started.id,
+        CheckRunUpdate(status="completed", conclusion="failure", output=finding),
+    )
+
+    assert (started.status, started.conclusion) == ("in_progress", None)
+    assert (completed.id, completed.status, completed.conclusion) == (
+        started.id,
+        "completed",
+        "failure",
+    )

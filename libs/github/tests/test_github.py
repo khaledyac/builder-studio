@@ -11,7 +11,7 @@ import pytest
 from pydantic import SecretStr
 
 from studio.github.client import GitHubClient, GitHubError
-from studio.github.fixtures import REDACTED
+from studio.github.fixtures import REDACTED, ReplayTransport
 from studio.github.models import NewRepo
 
 ORG = "builder-studio-sandbox"
@@ -41,3 +41,14 @@ def test_reading_a_missing_repo_raises_not_found(client: GitHubClient) -> None:
         client.get_repo(f"{ORG}/no-such-app")
 
     assert error.value.status_code == 404
+
+
+def test_sends_the_installation_token_and_pins_the_api_version(
+    client: GitHubClient, transport: ReplayTransport
+) -> None:
+    client.get_repo(f"{ORG}/staff-requests")
+
+    (sent,) = transport.requests
+    assert sent.headers["Authorization"] == f"Bearer {REDACTED}"
+    assert sent.headers["X-GitHub-Api-Version"] == "2026-03-10"
+    assert sent.headers["Accept"] == "application/vnd.github+json"

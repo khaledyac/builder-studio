@@ -181,7 +181,7 @@ Until step 04 provides the sandbox org, the fixtures are written by hand from th
 
 Both emulators are Google's own, from one pinned image. The Pub/Sub emulator starts from its own launcher, because its only gcloud command is in beta ([ADR 0008](adr/0008-pubsub-emulator.md)).
 
-The first `task dev` downloads about 400 MB of images. With the images downloaded, it took 23 to 36 seconds over five runs on an Apple M3 laptop, with Docker Desktop on 4 CPUs and other builds running. The budget is 2 minutes, and `tests/integration/test_stack.py` checks it.
+The first `task dev` downloads about 400 MB of images. With the images downloaded, it took 4 to 18 seconds over five runs on an Apple M3 laptop, with Docker Desktop on 4 CPUs, and up to 36 seconds while other builds kept the laptop busy. The budget is 2 minutes, and `tests/integration/test_stack.py` checks it.
 
 ### Run, debug and reset
 

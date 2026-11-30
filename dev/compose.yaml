@@ -1,0 +1,50 @@
+# The local stack. `task dev` starts it and `task dev-down` removes it (docs/dev.md).
+#
+# Several stacks can run side by side on one Docker daemon. COMPOSE_PROJECT_NAME overrides the
+# project name below, and every published port is a DEV_<SERVICE>_PORT variable with a default.
+# Ports are published on 127.0.0.1 only, since nothing in the stack checks credentials.
+name: builder-studio
+
+# Google's emulators image, pinned by version and digest. Both emulators run from it.
+x-emulators-image: &emulators-image gcr.io/google.com/cloudsdktool/google-cloud-cli:594.0.1-emulators@sha256:17b4e7f940db19984c051a321c32f57bf679cb7148835fd16ddc7ce2908a70d8
+
+# Every service has a health check, so that `task dev` can wait for it. It runs every second
+# until the service is healthy, for up to two minutes, then every 30 seconds.
+x-healthcheck: &healthcheck
+  interval: 30s
+  timeout: 3s
+  retries: 3
+  start_period: 120s
+  start_interval: 1s
+
+services:
+  firestore:
+    image: *emulators-image
+    init: true
+    command: [gcloud, emulators, firestore, start, --host-port=0.0.0.0:8080]
+    ports: ["127.0.0.1:${DEV_FIRESTORE_PORT:-8080}:8080"]
+    healthcheck:
+      <<: *healthcheck
+      test: [CMD, curl, --fail, --silent, http://127.0.0.1:8080/]
+
+  pubsub:
+    image: *emulators-image
+    init: true
+    # The emulator's own launcher. Its only gcloud command is in beta (ADR 0008).
+    command:
+      - /google-cloud-sdk/platform/pubsub-emulator/bin/cloud-pubsub-emulator
+      - --host=0.0.0.0
+      - --port=8085
+    ports: ["127.0.0.1:${DEV_PUBSUB_PORT:-8085}:8085"]
+    healthcheck:
+      <<: *healthcheck
+      test: [CMD, curl, --fail, --silent, http://127.0.0.1:8085/]
+
+  valkey:
+    # 9.1 is Memorystore for Valkey's default version. Nothing is saved to disk.
+    image: valkey/valkey:9.1.4-alpine@sha256:56729e68bdda139cbd3f6a2538683dc3523325fc5711ea1a379938f1b37893f0
+    command: [valkey-server, --save, "", --appendonly, "no"]
+    ports: ["127.0.0.1:${DEV_VALKEY_PORT:-6379}:6379"]
+    healthcheck:
+      <<: *healthcheck
+      test: [CMD, valkey-cli, ping]

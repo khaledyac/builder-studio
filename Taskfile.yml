@@ -32,9 +32,11 @@ tasks:
       - "{{.UV_RUN}} pre-commit install --install-hooks"
 
   dev:
-    desc: Start the local stack, and wait until every service is healthy
+    desc: Start the local stack, wait until every service is healthy, then load the seed data
     cmds:
       - "{{.COMPOSE}} up --detach --wait --remove-orphans"
+      # The seed service runs once, then exits, so `up` leaves it out.
+      - "{{.COMPOSE}} run --rm --quiet-pull seed"
 
   dev-down:
     desc: Stop the local stack, and remove its containers, volumes and network

@@ -1,10 +1,16 @@
+import json
+import threading
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 from jwt.algorithms import ECAlgorithm
+from jwt.types import JWKDict
+from pydantic import AnyHttpUrl
 
 from studio.common.iap import IapIdentity, IapRefused, IapSettings, IapVerifier
 from studio.common.settings import Environment
@@ -22,15 +28,17 @@ class SigningKey:
         default_factory=lambda: ec.generate_private_key(ec.SECP256R1())
     )
 
-    def public_jwk(self) -> jwt.PyJWK:
-        return jwt.PyJWK(ECAlgorithm.to_jwk(self.private.public_key(), as_dict=True))
+    def public_jwk(self) -> JWKDict:
+        """The public half, as IAP publishes its keys."""
+        jwk = ECAlgorithm.to_jwk(self.private.public_key(), as_dict=True)
+        return {**jwk, "kid": self.kid, "alg": "ES256", "use": "sig"}
 
 
 class Keys:
     """A trusted key set, like IAP's, holding only keys made for the test."""
 
     def __init__(self, *keys: SigningKey) -> None:
-        self._keys = {key.kid: key.public_jwk() for key in keys}
+        self._keys = {key.kid: jwt.PyJWK(key.public_jwk()) for key in keys}
 
     def get_signing_key(self, kid: str) -> jwt.PyJWK:
         if kid not in self._keys:
@@ -40,6 +48,12 @@ class Keys:
 
 IAP_KEY = SigningKey("iap-key")
 LOCAL_KEY = SigningKey("local-key")
+
+
+@pytest.fixture(autouse=True)
+def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("ENV", "IAP_AUDIENCE", "IAP_ISSUER", "IAP_GROUPS_CLAIM", "IAP_LOCAL_JWKS_URL"):
+        monkeypatch.delenv(name, raising=False)
 
 
 def claims(**changes: object) -> dict[str, object]:
@@ -194,3 +208,48 @@ def test_a_token_is_refused_when_the_keys_cannot_be_fetched() -> None:
         IapVerifier(settings, iap_keys=Unreachable()).verify(sign())
 
     assert refused.value.reason == "keys_unavailable"
+
+
+def test_settings_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ENV", "local")
+    monkeypatch.setenv("IAP_AUDIENCE", AUDIENCE)
+    monkeypatch.setenv("IAP_GROUPS_CLAIM", "okta_groups")
+    monkeypatch.setenv("IAP_LOCAL_JWKS_URL", "http://iap:8080/public_key-jwk")
+
+    settings = IapSettings()  # pyright: ignore[reportCallIssue]
+
+    assert settings.env == "local"
+    assert settings.audience == AUDIENCE
+    assert settings.issuer == "https://cloud.google.com/iap"
+    assert settings.groups_claim == "okta_groups"
+    assert str(settings.local_jwks_url) == "http://iap:8080/public_key-jwk"
+
+
+@pytest.fixture
+def stand_in_keys(monkeypatch: pytest.MonkeyPatch) -> Iterator[AnyHttpUrl]:
+    """Serves the local key as a JWK set on loopback, as the local IAP stand-in does."""
+    body = json.dumps({"keys": [LOCAL_KEY.public_jwk()]}).encode()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    for name in ("NO_PROXY", "no_proxy"):
+        monkeypatch.setenv(name, "127.0.0.1")
+    yield AnyHttpUrl(f"http://127.0.0.1:{server.server_port}/public_key-jwk")
+    server.shutdown()
+    server.server_close()
+
+
+def test_from_settings_trusts_the_key_the_local_stand_in_serves(stand_in_keys: AnyHttpUrl) -> None:
+    settings = IapSettings(env="local", audience=AUDIENCE, local_jwks_url=stand_in_keys)
+
+    assert IapVerifier.from_settings(settings).verify(sign(key=LOCAL_KEY)).user_id == USER_ID

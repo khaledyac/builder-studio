@@ -4,16 +4,17 @@ IAP sends an ES256-signed JWT in the `x-goog-iap-jwt-assertion` header. `IapVeri
 signature against IAP's public keys, then its audience, issuer and expiry, and returns the user.
 """
 
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, Self
 
 import jwt
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from studio.common.settings import Environment
 from studio.contracts.common import UserId
 
 IAP_ISSUER = "https://cloud.google.com/iap"
+IAP_PUBLIC_KEYS_URL = "https://www.gstatic.com/iap/verify/public_key-jwk"
 ALGORITHM = "ES256"
 CLOCK_SKEW_SECONDS = 30
 REQUIRED_CLAIMS = ["exp", "iat", "aud", "iss", "sub"]
@@ -63,16 +64,22 @@ class IapIdentity(BaseModel):
 
 
 class IapSettings(BaseSettings):
-    """Read from environment variables (`IAP_AUDIENCE`, ...)."""
+    """Read from environment variables: `ENV`, `IAP_AUDIENCE`, `IAP_ISSUER`, `IAP_GROUPS_CLAIM`
+    and `IAP_LOCAL_JWKS_URL`."""
 
     model_config = SettingsConfigDict(
         env_prefix="IAP_", frozen=True, extra="ignore", validate_by_name=True
     )
 
     env: Environment = Field(default="local", validation_alias="ENV")
+    # The backend's signed header JWT audience, such as
+    # /projects/<project number>/global/backendServices/<backend service ID>.
     audience: str
     issuer: str = IAP_ISSUER
+    # The claim that carries the Okta groups. Step 08 confirms the real one.
     groups_claim: str = "groups"
+    # Where the local IAP stand-in serves its public key, as a JWK set. Used only when ENV=local.
+    local_jwks_url: AnyHttpUrl | None = None
 
 
 def _reason(error: jwt.PyJWTError) -> RefusalReason:
@@ -96,6 +103,13 @@ class IapVerifier:
         # The local key signs tokens for the local stand-in, so it is never trusted elsewhere.
         trusted_locally = local_keys if settings.env == "local" else None
         self._key_sets = [keys for keys in (trusted_locally, iap_keys) if keys is not None]
+
+    @classmethod
+    def from_settings(cls, settings: IapSettings) -> Self:
+        """Fetches IAP's public keys, and the local stand-in's when ENV=local, and caches them."""
+        local_url = settings.local_jwks_url
+        local_keys = jwt.PyJWKClient(str(local_url)) if local_url else None
+        return cls(settings, iap_keys=jwt.PyJWKClient(IAP_PUBLIC_KEYS_URL), local_keys=local_keys)
 
     def verify(self, token: str | None) -> IapIdentity:
         """The user the token vouches for. Raises `IapRefused` when any check fails."""

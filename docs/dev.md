@@ -27,6 +27,7 @@ This installs the Python packages (`uv sync`), the web packages (`npm ci`) and t
 | `task web:build`, `task web:preview` | build the UI, and serve the build locally |
 | `task contracts-gen` | regenerates the JSON Schemas, the OpenAPI and the TypeScript types from the contracts |
 | `task contracts-check` | checks the contract examples, then fails if the generated files drift from the contracts |
+| `task github-record` | records the GitHub client's test fixtures from the sandbox org (step 04) |
 | `task dev` | starts the local stack, and waits until every service is healthy. See [Local stack](#local-stack) |
 | `task dev-down` | stops the local stack, and removes its containers, volumes and network |
 | `task dev-logs` | shows the local stack's logs. Pass options after `--`, as in `task dev-logs -- --follow pubsub` |
@@ -78,6 +79,39 @@ with log_context(user_id="u-1", app_id="a-1", session_id="s-1"):
 - **Tracing:** when `OTEL_EXPORTER_OTLP_ENDPOINT` holds a collector's base URL, spans go to its `/v1/traces`. When it's unset, nothing is exported. The service's own health check isn't traced.
 - **Health:** `GET /health`. Not `/healthz`, because Cloud Run reserves paths that end in `z`.
 
+### Who sent the request: the IAP helper
+
+A service behind IAP gets the user from the token IAP signs into each request, in the `x-goog-iap-jwt-assertion` header:
+
+```python
+from typing import Annotated
+
+from fastapi import Depends
+
+from studio.common.iap import IapIdentity, IapSettings, IapVerifier
+
+iap = IapVerifier.from_settings(IapSettings())
+
+
+@app.get("/me")
+def me(identity: Annotated[IapIdentity, Depends(iap.identity)]) -> IapIdentity:
+    return identity
+```
+
+- **Checks:** the ES256 signature against IAP's public keys, then the audience, the issuer and the expiry, with 30 seconds of clock skew, as [Google's guide](https://cloud.google.com/iap/docs/signed-headers-howto) says. The keys come from `https://www.gstatic.com/iap/verify/public_key-jwk`, and are cached.
+- **Identity:** `IapIdentity` holds `user_id`, `email` and `groups`. The user ID is the `sub` claim without IAP's prefix (`sts.google.com:` with Workforce Identity Federation), and must be a `UserId` from the contracts: an Okta user ID. A token without an email is refused: with Workforce Identity Federation, IAP adds the email only when the provider maps `google.email=assertion.email`. A token without the groups claim gives no groups.
+- **Refusals:** `iap.verify(token)` raises `IapRefused`, and its `reason` names the check that failed: `missing`, `invalid`, `unknown_key`, `keys_unavailable`, `signature`, `expired`, `audience` or `issuer`. The dependency answers 401 and logs the reason, never the token.
+- **Tests:** pass your own keys to `IapVerifier(settings, iap_keys=..., local_keys=...)`. Anything with a `get_signing_key(kid)` method will do, like `jwt.PyJWKClient`. Make the keys in the test, and never commit one.
+
+| Variable | What it holds |
+|---|---|
+| `IAP_AUDIENCE` | Required. The backend's signed header JWT audience: `/projects/<project number>/global/backendServices/<backend service ID>`. |
+| `IAP_GROUPS_CLAIM` | The claim that carries the Okta groups. `groups` by default. Step 08 confirms the real one. |
+| `IAP_ISSUER` | `https://cloud.google.com/iap` by default. |
+| `IAP_LOCAL_JWKS_URL` | Where the local stand-in for IAP serves its public key. Used only when `ENV=local`. |
+
+Locally, there's no IAP, so a stand-in signs the tokens with a key of its own. It makes the key pair when it starts, keeps the private half in memory, and serves the public half as a JWK set, in the same format as IAP's `public_key-jwk`. Point `IAP_LOCAL_JWKS_URL` at that URL. Its tokens carry the same claims as IAP's: `iss`, `aud` (the service's `IAP_AUDIENCE`), `iat`, `exp`, `sub` (`sts.google.com:<Okta user ID>`), `email` and the groups claim. Their header names the key's `kid`. The helper trusts that key only when `ENV=local`, so a token signed locally is refused everywhere else, and no key is ever written to disk or committed.
+
 ## Contracts
 
 The Pydantic models in `contracts/` are the source of truth for `need.yml`, `app.yaml`, registry records, agent steps, events, UI events and the workspace API. `contracts/generated/` holds the JSON Schemas, the OpenAPI and the TypeScript types made from them. Never edit it by hand.
@@ -91,6 +125,49 @@ To change a contract, which only a step that says so may do:
 If you forget step 3, `task contracts-check` fails in CI. [ADR 0002](adr/0002-contracts-and-versioning.md) has the rules, including how to ship a breaking change.
 
 The risk tier comes from `studio.policy.tier.decide_tier(app, classifications)`. It follows the table in architecture §8, and fails safe: any classification other than `internal`, including a missing one, gives tier 3.
+
+## GitHub client in `libs/github`
+
+The platform calls GitHub as its GitHub App, through `studio.github`:
+
+```python
+from studio.github.app import GitHubApp
+from studio.github.client import GitHubClient
+from studio.github.models import NewIssue
+
+repo = "builder-apps/staff-requests"
+with GitHubApp(client_id, private_key) as app:  # the key is a SecretStr, from Secret Manager
+    token = app.repo_token(repo)
+with GitHubClient(token.token) as github:
+    github.create_issue(repo, NewIssue(title="Request form", labels=["ready-for-agent"]))
+```
+
+- **Tokens:** `GitHubApp` signs a short-lived JWT with the app's private key, and uses it to mint installation tokens. `repo_token(repo)` gives a token that can only reach that repo. `org_token(org)` covers every repo the app can reach in the org, which creating a repo needs. Both last an hour.
+- **Operations:** `GitHubClient` creates and reads repos, creates and updates issues and comments, opens and reads pull requests, and creates and updates check runs. It pins the REST API version to `2026-03-10`, and refuses an org or repo name that isn't valid before anything is sent.
+- **Models:** requests and responses are Pydantic models, in `studio.github.models`. Responses keep only the fields the platform needs and ignore the rest. A status other than 2xx raises `GitHubError`, with its `status_code`.
+
+### GitHub fixtures
+
+By default, tests never reach GitHub. They replay responses recorded from the sandbox org, at the HTTP transport (`studio.github.fixtures`). Each test in `libs/github/tests` replays `fixtures/<test name>.json`, and other packages can replay their own files with `fixture_transport(path)`:
+
+- A request must match its recording (method, URL and JSON body), so a test also checks what the client sends.
+- A request that isn't recorded fails with `UnrecordedRequestError`, which names what was sent.
+- Replaying needs no credentials. The tests sign their JWT with a key generated for each run, so no key is ever committed.
+
+`task github-record` sets `GITHUB_FIXTURES=record`, and the tests record their fixtures from the sandbox org instead, as the sandbox app:
+
+```bash
+GITHUB_APP_CLIENT_ID=<the sandbox app's client ID> \
+GITHUB_APP_PRIVATE_KEY="$(gcloud secrets versions access latest --secret=<its key> --project=<project>)" \
+task github-record
+```
+
+- `task github-record -- -k <test name>` records one test.
+- Recording runs the tests against the sandbox org named in `libs/github/tests/test_github.py`, so it creates real repos, issues, pull requests and check runs. The app must be installed there, and a `staff-requests` repo must have a `build/staff-requests` branch ahead of `main`, with `HEAD_SHA` in the same file set to that branch's head. Before recording again, delete the `holiday-planner` repo and close the test pull request.
+- Headers aren't recorded, and a token in a response becomes `<redacted>`. Still, read the diff and run `task secrets` before you commit.
+- Then run `task test`, which replays the new recordings, and update any assertion on a recorded value, such as an issue number.
+
+Until step 04 provides the sandbox org, the fixtures are written by hand from the GitHub REST API docs. **Follow-up for step 04:** integration tests against the sandbox org, and recording these fixtures from it.
 
 ## Local stack
 

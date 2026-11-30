@@ -1,0 +1,54 @@
+[
+  {
+    "request": {
+      "method": "GET",
+      "url": "https://api.github.com/orgs/builder-studio-sandbox/installation"
+    },
+    "response": {
+      "status": 200,
+      "body": {
+        "id": 400001,
+        "account": {
+          "login": "builder-studio-sandbox",
+          "id": 500001,
+          "type": "Organization"
+        },
+        "app_id": 300001,
+        "app_slug": "builder-studio-sandbox-app",
+        "target_type": "Organization",
+        "repository_selection": "all",
+        "permissions": {
+          "administration": "write",
+          "checks": "write",
+          "contents": "write",
+          "issues": "write",
+          "metadata": "read",
+          "pull_requests": "write"
+        }
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "POST",
+      "url": "https://api.github.com/app/installations/400001/access_tokens",
+      "body": {}
+    },
+    "response": {
+      "status": 201,
+      "body": {
+        "token": "<redacted>",
+        "expires_at": "2026-11-30T11:00:00Z",
+        "permissions": {
+          "administration": "write",
+          "checks": "write",
+          "contents": "write",
+          "issues": "write",
+          "metadata": "read",
+          "pull_requests": "write"
+        },
+        "repository_selection": "all"
+      }
+    }
+  }
+]

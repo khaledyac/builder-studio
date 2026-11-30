@@ -1,0 +1,61 @@
+[
+  {
+    "request": {
+      "method": "POST",
+      "url": "https://api.github.com/orgs/builder-studio-sandbox/repos",
+      "body": {
+        "name": "holiday-planner",
+        "description": "Plan the team's holidays.",
+        "private": true
+      }
+    },
+    "response": {
+      "status": 201,
+      "body": {
+        "id": 700002,
+        "node_id": "R_fixture_holiday_planner",
+        "name": "holiday-planner",
+        "full_name": "builder-studio-sandbox/holiday-planner",
+        "private": true,
+        "visibility": "private",
+        "owner": {
+          "login": "builder-studio-sandbox",
+          "id": 500001,
+          "type": "Organization"
+        },
+        "description": "Plan the team's holidays.",
+        "default_branch": "main",
+        "html_url": "https://github.com/builder-studio-sandbox/holiday-planner",
+        "clone_url": "https://github.com/builder-studio-sandbox/holiday-planner.git",
+        "created_at": "2026-11-30T10:00:00Z"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "GET",
+      "url": "https://api.github.com/repos/builder-studio-sandbox/holiday-planner"
+    },
+    "response": {
+      "status": 200,
+      "body": {
+        "id": 700002,
+        "node_id": "R_fixture_holiday_planner",
+        "name": "holiday-planner",
+        "full_name": "builder-studio-sandbox/holiday-planner",
+        "private": true,
+        "visibility": "private",
+        "owner": {
+          "login": "builder-studio-sandbox",
+          "id": 500001,
+          "type": "Organization"
+        },
+        "description": "Plan the team's holidays.",
+        "default_branch": "main",
+        "html_url": "https://github.com/builder-studio-sandbox/holiday-planner",
+        "clone_url": "https://github.com/builder-studio-sandbox/holiday-planner.git",
+        "created_at": "2026-11-30T10:00:00Z"
+      }
+    }
+  }
+]

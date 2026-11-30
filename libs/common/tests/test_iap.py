@@ -1,0 +1,128 @@
+import time
+from dataclasses import dataclass, field
+
+import jwt
+import pytest
+from cryptography.hazmat.primitives.asymmetric import ec
+from jwt.algorithms import ECAlgorithm
+
+from studio.common.iap import IapIdentity, IapRefused, IapSettings, IapVerifier
+from studio.common.settings import Environment
+
+AUDIENCE = "/projects/123456789/global/backendServices/987654321"
+USER_ID = "00u1a2b3c4d5e6f7g8h9"
+
+
+@dataclass(frozen=True)
+class SigningKey:
+    """An ES256 key pair made for the test, like the ones IAP signs with."""
+
+    kid: str
+    private: ec.EllipticCurvePrivateKey = field(
+        default_factory=lambda: ec.generate_private_key(ec.SECP256R1())
+    )
+
+    def public_jwk(self) -> jwt.PyJWK:
+        return jwt.PyJWK(ECAlgorithm.to_jwk(self.private.public_key(), as_dict=True))
+
+
+class Keys:
+    """A trusted key set, like IAP's, holding only keys made for the test."""
+
+    def __init__(self, *keys: SigningKey) -> None:
+        self._keys = {key.kid: key.public_jwk() for key in keys}
+
+    def get_signing_key(self, kid: str) -> jwt.PyJWK:
+        if kid not in self._keys:
+            raise jwt.PyJWKClientError(f"no key {kid}")
+        return self._keys[kid]
+
+
+IAP_KEY = SigningKey("iap-key")
+LOCAL_KEY = SigningKey("local-key")
+
+
+def claims(**changes: object) -> dict[str, object]:
+    """What IAP signs for an Okta user, with the given claims changed. None drops a claim."""
+    now = int(time.time())
+    signed: dict[str, object] = {
+        "iss": "https://cloud.google.com/iap",
+        "aud": AUDIENCE,
+        "iat": now,
+        "exp": now + 600,
+        "sub": f"sts.google.com:{USER_ID}",
+        "email": "builder@example.com",
+        "groups": ["studio-builders", "retail"],
+        **changes,
+    }
+    return {name: value for name, value in signed.items() if value is not None}
+
+
+def sign(payload: dict[str, object] | None = None, key: SigningKey = IAP_KEY) -> str:
+    return jwt.encode(payload or claims(), key.private, algorithm="ES256", headers={"kid": key.kid})
+
+
+def verifier(env: Environment = "prod") -> IapVerifier:
+    settings = IapSettings(env=env, audience=AUDIENCE)
+    return IapVerifier(settings, iap_keys=Keys(IAP_KEY), local_keys=Keys(LOCAL_KEY))
+
+
+def test_a_valid_token_gives_the_user_their_email_and_groups() -> None:
+    identity = verifier().verify(sign())
+
+    assert identity == IapIdentity(
+        user_id=USER_ID, email="builder@example.com", groups=("studio-builders", "retail")
+    )
+
+
+def test_an_expired_token_is_refused() -> None:
+    now = int(time.time())
+
+    with pytest.raises(IapRefused) as refused:
+        verifier().verify(sign(claims(iat=now - 660, exp=now - 60)))
+
+    assert refused.value.reason == "expired"
+
+
+def test_up_to_30_seconds_of_clock_skew_is_allowed() -> None:
+    # Google's guidance for IAP tokens: allow 30 seconds of skew on `exp` and `iat`.
+    now = int(time.time())
+
+    assert verifier().verify(sign(claims(iat=now + 10, exp=now - 10))).user_id == USER_ID
+
+
+def test_a_token_for_another_backend_is_refused() -> None:
+    other_backend = "/projects/123456789/global/backendServices/111111111"
+
+    with pytest.raises(IapRefused) as refused:
+        verifier().verify(sign(claims(aud=other_backend)))
+
+    assert refused.value.reason == "audience"
+
+
+def test_a_token_from_another_issuer_is_refused() -> None:
+    with pytest.raises(IapRefused) as refused:
+        verifier().verify(sign(claims(iss="https://accounts.google.com")))
+
+    assert refused.value.reason == "issuer"
+
+
+def test_a_token_with_a_forged_signature_is_refused() -> None:
+    forger = SigningKey(IAP_KEY.kid)  # claims IAP's key ID, but signs with another key
+
+    with pytest.raises(IapRefused) as refused:
+        verifier().verify(sign(key=forger))
+
+    assert refused.value.reason == "signature"
+
+
+def test_the_local_key_is_trusted_when_env_is_local() -> None:
+    assert verifier(env="local").verify(sign(key=LOCAL_KEY)).user_id == USER_ID
+
+
+@pytest.mark.parametrize("env", ["dev", "prod"])
+def test_the_local_key_is_refused_outside_local(env: Environment) -> None:
+    with pytest.raises(IapRefused) as refused:
+        verifier(env=env).verify(sign(key=LOCAL_KEY))
+
+    assert refused.value.reason == "unknown_key"

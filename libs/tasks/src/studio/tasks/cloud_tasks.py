@@ -48,7 +48,7 @@ class CloudTasksQueue:
         )
         task = tasks_v2.Task(
             name=f"{parent}/tasks/{re.sub(r'[.:]', '_', step.idempotency_key)}",
-            schedule_time=self._now(),
+            schedule_time=self._now() + delay,
             http_request=tasks_v2.HttpRequest(
                 http_method=tasks_v2.HttpMethod.POST,
                 url=str(settings.target_url),

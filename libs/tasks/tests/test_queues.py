@@ -179,3 +179,14 @@ def test_a_step_arrives_as_the_same_valid_agent_step(harness: Harness) -> None:
     harness.advance(timedelta(0))
 
     assert harness.delivered() == [step]
+
+
+def test_a_step_waits_for_its_delay(harness: Harness) -> None:
+    step = agent_step()
+
+    harness.queue.enqueue(step, timedelta(seconds=30))
+    harness.advance(timedelta(seconds=29))
+    assert harness.delivered() == []
+
+    harness.advance(timedelta(seconds=1))
+    assert harness.delivered() == [step]

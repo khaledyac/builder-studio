@@ -65,8 +65,8 @@ class ReplayTransport(httpx2.BaseTransport):
             if interaction.request == sent:
                 self._unplayed.remove(interaction)
                 return httpx2.Response(interaction.response.status, json=interaction.response.body)
+        body = "" if sent.body is None else f" {_JSON.dump_json(sent.body).decode()}"
         raise UnrecordedRequestError(
-            f"{self.path} has no recorded response for {sent.method} {sent.url}"
-            + (f" with body {sent.body}" if sent.body is not None else "")
-            + ". Record it from the sandbox org: see 'GitHub fixtures' in docs/dev.md."
+            f"No recorded response for {sent.method} {sent.url}{body} in {self.path}. "
+            "Record it from the sandbox org: see 'GitHub fixtures' in docs/dev.md."
         )

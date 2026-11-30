@@ -242,3 +242,14 @@ def test_cloud_tasks_posts_to_the_target_with_an_oidc_token() -> None:
     token = request.oidc_token
     assert token.service_account_email == "agent-steps@demo-project.iam.gserviceaccount.com"
     assert token.audience == "https://agent-service.example.com"
+
+
+def test_cloud_tasks_drops_a_retry_from_another_instance() -> None:
+    # The task's name, not the instance's memory, makes the step run once: a step retried after
+    # an instance restarts still has the same key.
+    cloud_tasks = FakeCloudTasks()
+
+    for _ in range(2):
+        CloudTasksQueue(CLOUD_SETTINGS, client=cloud_tasks).enqueue(agent_step())
+
+    assert len(cloud_tasks.tasks) == 1

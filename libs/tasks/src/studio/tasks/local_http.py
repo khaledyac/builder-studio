@@ -16,11 +16,19 @@ type CallLater = Callable[[float, Callable[[], None]], None]
 """Runs the callback once the given number of seconds has passed."""
 
 
+def _call_later_in_a_thread(seconds: float, callback: Callable[[], None]) -> None:
+    timer = threading.Timer(seconds, callback)
+    timer.daemon = True
+    timer.start()
+
+
 class LocalHttpQueue:
     """For the local stack and tests. It remembers every key it has queued, for the life of the
     process, and drops a step whose key it has seen."""
 
-    def __init__(self, settings: TasksSettings, *, call_later: CallLater) -> None:
+    def __init__(
+        self, settings: TasksSettings, *, call_later: CallLater = _call_later_in_a_thread
+    ) -> None:
         self._url = str(settings.target_url)
         self._call_later = call_later
         self._keys: set[str] = set()

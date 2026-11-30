@@ -7,6 +7,7 @@ delay is checked without waiting.
 
 import re
 import threading
+import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -81,15 +82,20 @@ def scheduled_at(task: tasks_v2.Task) -> datetime:
 
 
 class Target:
-    """A local HTTP target. Records the body of every request it receives."""
+    """A local HTTP target. Records the body of every request it receives, and when."""
 
     def __init__(self) -> None:
         self.bodies: list[bytes] = []
-        bodies = self.bodies
+        self.arrived_at: list[float] = []
+        self.received = threading.Event()
+        target = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self) -> None:
-                bodies.append(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+                body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                target.bodies.append(body)
+                target.arrived_at.append(time.monotonic())
+                target.received.set()
                 self.send_response(200)
                 self.end_headers()
 
@@ -253,3 +259,18 @@ def test_cloud_tasks_drops_a_retry_from_another_instance() -> None:
         CloudTasksQueue(CLOUD_SETTINGS, client=cloud_tasks).enqueue(agent_step())
 
     assert len(cloud_tasks.tasks) == 1
+
+
+# What only the local queue does.
+
+
+def test_the_local_queue_waits_in_real_time_by_default(target: Target) -> None:
+    queue = LocalHttpQueue(TasksSettings(target_url=target.url))
+    step = agent_step()
+
+    start = time.monotonic()
+    queue.enqueue(step, timedelta(milliseconds=50))
+
+    assert target.received.wait(timeout=5)
+    assert target.arrived_at[0] - start >= 0.05
+    assert AgentStep.model_validate_json(target.bodies[0]) == step

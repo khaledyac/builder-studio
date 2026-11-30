@@ -70,6 +70,12 @@ tasks:
       - "{{.UV_RUN}} pytest"
       - task: web:test
 
+  test-integration:
+    desc: Run the integration tests against the local stack (start it with task dev)
+    deps: [install]
+    cmds:
+      - "{{.UV_RUN}} pytest tests/integration"
+
   contracts-gen:
     desc: Regenerate the JSON Schemas, OpenAPI and TypeScript types from the Pydantic contracts
     deps: [install]

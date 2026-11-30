@@ -90,6 +90,14 @@ tasks:
         diff -r contracts/generated .task/contracts
         || (echo "The generated contract files are out of date: run task contracts-gen and commit the result." && exit 1)
 
+  github-record:
+    desc: Record the GitHub client's fixtures from the sandbox org (needs the sandbox app's credentials)
+    deps: [install]
+    env:
+      GITHUB_FIXTURES: record
+    cmds:
+      - "{{.UV_RUN}} pytest libs/github {{.CLI_ARGS}}"
+
   tf-validate:
     desc: Run fmt, validate and the security scan on the Terraform
     cmds:

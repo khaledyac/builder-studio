@@ -1,0 +1,23 @@
+[project]
+name = "studio-github"
+version = "0.1.0"
+description = "A thin GitHub App client for Builder Studio, with recorded fixtures for its tests."
+requires-python = ">=3.14,<3.15"
+dependencies = [
+  "httpx2>=2.16.2",
+  "pydantic>=2.14.4",
+  "pydantic-settings>=2.16.3",
+  "pyjwt[crypto]>=2.15.1", # signs the app's JWT (RS256)
+  "studio-contracts",
+]
+
+[tool.uv.sources]
+studio-contracts = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+# Namespace package: every lib lives under `studio.*` (ADR 0001).
+module-name = "studio.github"

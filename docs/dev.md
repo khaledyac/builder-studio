@@ -169,6 +169,38 @@ task github-record
 
 Until step 04 provides the sandbox org, the fixtures are written by hand from the GitHub REST API docs. **Follow-up for step 04:** integration tests against the sandbox org, and recording these fixtures from it.
 
+## Agent step queues in `libs/tasks`
+
+Services queue agent steps through one interface, `StepQueue.enqueue(step, delay)`. The step is the contracts' `AgentStep`, and its idempotency key makes it run once: a step queued again with the same key is dropped, and the drop is logged with the step's IDs.
+
+```python
+from datetime import timedelta
+
+from studio.tasks.cloud_tasks import CloudTasksQueue, CloudTasksSettings
+from studio.tasks.local_http import LocalHttpQueue
+from studio.tasks.queue import StepQueue, TasksSettings
+
+if settings.env == "local":
+    queue: StepQueue = LocalHttpQueue(TasksSettings())
+else:
+    queue = CloudTasksQueue(CloudTasksSettings())
+queue.enqueue(step, timedelta(seconds=30))  # without a delay, the step goes now
+```
+
+- **Cloud Tasks:** `CloudTasksQueue` creates one HTTP task per step. Once the delay has passed, Cloud Tasks posts the step as JSON to `TASKS_TARGET_URL`, with an OIDC token for `TASKS_SERVICE_ACCOUNT`. If the delivery fails, Cloud Tasks retries it, as the queue's retry settings say.
+- **Task names:** each task is named after the step's idempotency key. Task IDs allow only letters, digits, `-` and `_`, so the ID is the first 16 hex digits of the key's SHA-256, a `-`, then the key with `.` and `:` turned into `_`. The hash keeps apart two keys that differ only there, and spreads the IDs evenly, as Cloud Tasks recommends. Cloud Tasks refuses a name with `ALREADY_EXISTS` while its task is queued, and for a while after it has run or been deleted: it can take up to 24 hours to free a name. The queue takes that answer to mean the step is already queued. The name, not the instance, holds the key, so a retry from another instance, or after a restart, is dropped too.
+- **Local HTTP:** `LocalHttpQueue` posts the step as JSON to `TASKS_TARGET_URL` itself, from a timer thread, once the delay has passed. To drop repeated keys, it keeps the key of every step it queues in a set, in memory, for the life of the process. The set isn't shared or saved: each process has its own, and a restart empties it. A delivery fails on an answer outside 200–299, a lost connection, or no answer within 10 minutes, as with Cloud Tasks. Nothing retries it: the queue logs it with the step's IDs and takes the key out of the set, so the step can be queued again.
+- **Tests:** pass a fake client to `CloudTasksQueue(settings, client=...)`: anything with the `create_task(parent=..., task=...)` method of `tasks_v2.CloudTasksClient`. Pass your own timers to `LocalHttpQueue(settings, call_later=...)` to move time on without waiting. `libs/tasks/tests/test_queues.py` runs one suite against both queues.
+
+| Variable | What it holds |
+|---|---|
+| `TASKS_TARGET_URL` | Required. Where steps are delivered: the agent service's step endpoint. |
+| `TASKS_PROJECT` | Required by Cloud Tasks. The project that holds the queue. |
+| `TASKS_LOCATION` | Required by Cloud Tasks. The queue's region, such as `europe-west9`. |
+| `TASKS_QUEUE` | The queue's name. `agent-steps` by default. |
+| `TASKS_SERVICE_ACCOUNT` | Required by Cloud Tasks. The email of the service account the OIDC token is made for. |
+| `TASKS_AUDIENCE` | Required by Cloud Tasks. The token's audience: what the agent service checks it against, such as its URL. |
+
 ## Local stack
 
 `task dev` runs the platform's local stack in Docker, from `dev/compose.yaml`, and waits until every service is healthy. It needs no cloud access and no credentials.

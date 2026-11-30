@@ -8,7 +8,7 @@ import httpx2
 from pydantic import BaseModel, SecretStr, TypeAdapter
 
 from studio.contracts.registry import RepoName
-from studio.github.models import NewRepo, OrgName, Repo
+from studio.github.models import Issue, IssueUpdate, NewIssue, NewRepo, OrgName, Repo
 
 API_URL = "https://api.github.com"
 API_VERSION = "2026-03-10"
@@ -96,3 +96,9 @@ class GitHubClient(GitHubApi):
 
     def get_repo(self, repo: RepoName) -> Repo:
         return self._call(Repo, "GET", self._repo(repo))
+
+    def create_issue(self, repo: RepoName, issue: NewIssue) -> Issue:
+        return self._call(Issue, "POST", f"{self._repo(repo)}/issues", issue)
+
+    def update_issue(self, repo: RepoName, number: int, update: IssueUpdate) -> Issue:
+        return self._call(Issue, "PATCH", f"{self._repo(repo)}/issues/{number}", update)

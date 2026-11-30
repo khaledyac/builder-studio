@@ -12,9 +12,10 @@ from pydantic import SecretStr, ValidationError
 
 from studio.github.client import GitHubClient, GitHubError
 from studio.github.fixtures import REDACTED, ReplayTransport
-from studio.github.models import NewRepo
+from studio.github.models import IssueUpdate, NewIssue, NewRepo
 
 ORG = "builder-studio-sandbox"
+REPO = f"{ORG}/staff-requests"
 
 
 @pytest.fixture
@@ -46,7 +47,7 @@ def test_reading_a_missing_repo_raises_not_found(client: GitHubClient) -> None:
 def test_sends_the_installation_token_and_pins_the_api_version(
     client: GitHubClient, transport: ReplayTransport
 ) -> None:
-    client.get_repo(f"{ORG}/staff-requests")
+    client.get_repo(REPO)
 
     (sent,) = transport.requests
     assert sent.headers["Authorization"] == f"Bearer {REDACTED}"
@@ -54,9 +55,7 @@ def test_sends_the_installation_token_and_pins_the_api_version(
     assert sent.headers["Accept"] == "application/vnd.github+json"
 
 
-@pytest.mark.parametrize(
-    "repo", ["staff-requests", f"{ORG}/staff-requests/issues", f"{ORG}/../orgs"]
-)
+@pytest.mark.parametrize("repo", ["staff-requests", f"{REPO}/issues", f"{ORG}/../orgs"])
 def test_refuses_a_malformed_repo_name_before_calling_github(
     client: GitHubClient, transport: ReplayTransport, repo: str
 ) -> None:
@@ -73,3 +72,19 @@ def test_refuses_a_malformed_org_name_before_calling_github(
         client.create_repo(f"{ORG}/..", NewRepo(name="holiday-planner"))
 
     assert transport.requests == []
+
+
+def test_creates_and_closes_an_issue(client: GitHubClient) -> None:
+    created = client.create_issue(
+        REPO,
+        NewIssue(
+            title="Request form",
+            body="Staff submit a request with a date and a reason.",
+            labels=["ready-for-agent"],
+        ),
+    )
+    closed = client.update_issue(REPO, created.number, IssueUpdate(state="closed"))
+
+    assert created.state == "open"
+    assert [label.name for label in created.labels] == ["ready-for-agent"]
+    assert (closed.number, closed.state) == (created.number, "closed")

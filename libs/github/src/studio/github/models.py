@@ -4,9 +4,9 @@ Responses keep only the fields the platform needs and ignore the rest. Requests 
 fields, so a misspelled one fails instead of being dropped.
 """
 
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 type OrgName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9-]+$")]
 """A GitHub organisation, the owner part of the contracts' `RepoName` (`owner/name`)."""
@@ -35,3 +35,34 @@ class NewRepo(GitHubRequest):
     name: str
     description: str | None = None
     private: bool = True
+
+
+type IssueState = Literal["open", "closed"]
+
+
+class Label(GitHubResponse):
+    name: str
+
+
+class Issue(GitHubResponse):
+    number: int
+    title: str
+    body: str | None
+    state: IssueState
+    labels: list[Label]
+    html_url: str
+
+
+class NewIssue(GitHubRequest):
+    title: str
+    body: str | None = None
+    labels: list[str] = Field(default_factory=list[str])
+
+
+class IssueUpdate(GitHubRequest):
+    """Only the fields that are set change."""
+
+    title: str | None = None
+    body: str | None = None
+    state: IssueState | None = None
+    labels: list[str] | None = None

@@ -12,7 +12,7 @@ from pydantic import SecretStr, ValidationError
 
 from studio.github.client import GitHubClient, GitHubError
 from studio.github.fixtures import REDACTED, ReplayTransport
-from studio.github.models import IssueUpdate, NewIssue, NewRepo
+from studio.github.models import IssueUpdate, NewIssue, NewPullRequest, NewRepo
 
 ORG = "builder-studio-sandbox"
 REPO = f"{ORG}/staff-requests"
@@ -97,3 +97,20 @@ def test_comments_on_an_issue_and_edits_the_comment(client: GitHubClient) -> Non
 
     assert comment.body == "A worker agent picked this up."
     assert (edited.id, edited.body) == (comment.id, "Done: merged into build/staff-requests.")
+
+
+def test_opens_and_reads_a_pull_request(client: GitHubClient) -> None:
+    opened = client.create_pull_request(
+        REPO,
+        NewPullRequest(
+            title="Publish staff-requests",
+            head="build/staff-requests",
+            base="main",
+            body="Adds the request form and the request list.",
+        ),
+    )
+    read = client.get_pull_request(REPO, opened.number)
+
+    assert (opened.state, opened.draft, opened.merged) == ("open", False, False)
+    assert (opened.head.ref, opened.base.ref) == ("build/staff-requests", "main")
+    assert read == opened

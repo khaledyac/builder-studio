@@ -14,8 +14,10 @@ from studio.github.models import (
     Issue,
     IssueUpdate,
     NewIssue,
+    NewPullRequest,
     NewRepo,
     OrgName,
+    PullRequest,
     Repo,
 )
 
@@ -120,3 +122,9 @@ class GitHubClient(GitHubApi):
     def update_comment(self, repo: RepoName, comment_id: int, body: str) -> Comment:
         path = f"{self._repo(repo)}/issues/comments/{comment_id}"
         return self._call(Comment, "PATCH", path, CommentBody(body=body))
+
+    def create_pull_request(self, repo: RepoName, pull: NewPullRequest) -> PullRequest:
+        return self._call(PullRequest, "POST", f"{self._repo(repo)}/pulls", pull)
+
+    def get_pull_request(self, repo: RepoName, number: int) -> PullRequest:
+        return self._call(PullRequest, "GET", f"{self._repo(repo)}/pulls/{number}")

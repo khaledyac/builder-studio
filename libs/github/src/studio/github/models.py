@@ -8,6 +8,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from studio.contracts.common import BranchName
+
 type OrgName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9-]+$")]
 """A GitHub organisation, the owner part of the contracts' `RepoName` (`owner/name`)."""
 
@@ -76,3 +78,30 @@ class Comment(GitHubResponse):
 
 class CommentBody(GitHubRequest):
     body: str
+
+
+class Branch(GitHubResponse):
+    """A pull request's head or base: the branch, and the commit it pointed at."""
+
+    ref: str
+    sha: str
+
+
+class PullRequest(GitHubResponse):
+    number: int
+    title: str
+    body: str | None
+    state: IssueState
+    draft: bool = False
+    merged: bool
+    head: Branch
+    base: Branch
+    html_url: str
+
+
+class NewPullRequest(GitHubRequest):
+    title: str
+    head: BranchName
+    base: BranchName
+    body: str | None = None
+    draft: bool = False

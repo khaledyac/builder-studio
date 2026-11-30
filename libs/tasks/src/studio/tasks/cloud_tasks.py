@@ -70,6 +70,9 @@ class CloudTasksQueue:
                 url=str(settings.target_url),
                 headers={"Content-Type": "application/json"},
                 body=step.model_dump_json().encode(),
+                oidc_token=tasks_v2.OidcToken(
+                    service_account_email=settings.service_account, audience=settings.audience
+                ),
             ),
         )
         try:

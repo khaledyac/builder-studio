@@ -224,3 +224,21 @@ def test_steps_with_different_keys_are_each_delivered(harness: Harness) -> None:
     harness.advance(timedelta(0))
 
     assert harness.delivered() == steps
+
+
+# What only the Cloud Tasks queue does.
+
+
+def test_cloud_tasks_posts_to_the_target_with_an_oidc_token() -> None:
+    cloud_tasks = FakeCloudTasks()
+
+    CloudTasksQueue(CLOUD_SETTINGS, client=cloud_tasks).enqueue(agent_step())
+
+    (task,) = cloud_tasks.tasks.values()
+    request = task.http_request
+    assert request.http_method == tasks_v2.HttpMethod.POST
+    assert request.url == "https://agent-service.example.com/steps"
+    assert request.headers["Content-Type"] == "application/json"
+    token = request.oidc_token
+    assert token.service_account_email == "agent-steps@demo-project.iam.gserviceaccount.com"
+    assert token.audience == "https://agent-service.example.com"

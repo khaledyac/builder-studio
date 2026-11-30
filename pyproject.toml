@@ -86,6 +86,6 @@ reportUnknownMemberType = false
 [tool.pytest.ini_options]
 # `task test` runs these. `tests/tooling` runs in `task secrets` because it builds gitleaks, and
 # `tests/integration` in `task test-integration` because it needs the local stack.
-testpaths = ["contracts", "libs", "services", "jobs"]
+testpaths = ["contracts", "libs", "services", "jobs", "dev"]
 addopts = ["--import-mode=importlib", "-ra", "--strict-markers", "--strict-config"]
 xfail_strict = true

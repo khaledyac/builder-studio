@@ -4,15 +4,18 @@ import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from typing import Annotated
 
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
+from fastapi import Depends, FastAPI
+from fastapi.testclient import TestClient
 from jwt.algorithms import ECAlgorithm
 from jwt.types import JWKDict
 from pydantic import AnyHttpUrl
 
-from studio.common.iap import IapIdentity, IapRefused, IapSettings, IapVerifier
+from studio.common.iap import IAP_HEADER, IapIdentity, IapRefused, IapSettings, IapVerifier
 from studio.common.settings import Environment
 
 AUDIENCE = "/projects/123456789/global/backendServices/987654321"
@@ -253,3 +256,32 @@ def test_from_settings_trusts_the_key_the_local_stand_in_serves(stand_in_keys: A
     settings = IapSettings(env="local", audience=AUDIENCE, local_jwks_url=stand_in_keys)
 
     assert IapVerifier.from_settings(settings).verify(sign(key=LOCAL_KEY)).user_id == USER_ID
+
+
+def whoami(verifier: IapVerifier) -> TestClient:
+    """A placeholder service behind IAP that shows who is signed in."""
+    app = FastAPI()
+
+    @app.get("/whoami")
+    def show(identity: Annotated[IapIdentity, Depends(verifier.identity)]) -> IapIdentity:  # pyright: ignore[reportUnusedFunction]
+        return identity
+
+    return TestClient(app)
+
+
+def test_an_endpoint_gets_the_identity_from_the_iap_header() -> None:
+    response = whoami(verifier()).get("/whoami", headers={IAP_HEADER: sign()})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "user_id": USER_ID,
+        "email": "builder@example.com",
+        "groups": ["studio-builders", "retail"],
+    }
+
+
+@pytest.mark.parametrize(
+    "headers", [{}, {IAP_HEADER: "not-a-jwt"}], ids=["no header", "invalid token"]
+)
+def test_an_endpoint_refuses_a_request_without_a_valid_iap_header(headers: dict[str, str]) -> None:
+    assert whoami(verifier()).get("/whoami", headers=headers).status_code == 401

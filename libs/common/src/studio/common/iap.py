@@ -4,15 +4,18 @@ IAP sends an ES256-signed JWT in the `x-goog-iap-jwt-assertion` header. `IapVeri
 signature against IAP's public keys, then its audience, issuer and expiry, and returns the user.
 """
 
-from typing import Any, Literal, Protocol, Self
+import logging
+from typing import Annotated, Any, Literal, Protocol, Self
 
 import jwt
+from fastapi import Header, HTTPException, status
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from studio.common.settings import Environment
 from studio.contracts.common import UserId
 
+IAP_HEADER = "x-goog-iap-jwt-assertion"
 IAP_ISSUER = "https://cloud.google.com/iap"
 IAP_PUBLIC_KEYS_URL = "https://www.gstatic.com/iap/verify/public_key-jwk"
 ALGORITHM = "ES256"
@@ -29,6 +32,8 @@ type RefusalReason = Literal[
     "audience",
     "issuer",
 ]
+
+log = logging.getLogger(__name__)
 
 # The first entry the error is an instance of gives the reason. Any other error is "invalid".
 _REASONS: dict[type[jwt.PyJWTError], RefusalReason] = {
@@ -128,6 +133,18 @@ class IapVerifier:
             )
         except ValidationError as error:
             raise IapRefused("invalid") from error
+
+    def identity(
+        self, assertion: Annotated[str | None, Header(alias=IAP_HEADER)] = None
+    ) -> IapIdentity:
+        """A FastAPI dependency: the identity in the request's IAP header, or a 401 response."""
+        try:
+            return self.verify(assertion)
+        except IapRefused as refused:
+            log.warning("Refused the IAP token: %s", refused.reason)
+            raise HTTPException(
+                status.HTTP_401_UNAUTHORIZED, "Not signed in through IAP"
+            ) from refused
 
     def _verified_claims(self, token: str) -> dict[str, Any]:
         kid = jwt.get_unverified_header(token).get("kid")

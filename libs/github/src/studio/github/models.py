@@ -66,3 +66,13 @@ class IssueUpdate(GitHubRequest):
     body: str | None = None
     state: IssueState | None = None
     labels: list[str] | None = None
+
+
+class Comment(GitHubResponse):
+    id: int
+    body: str
+    html_url: str
+
+
+class CommentBody(GitHubRequest):
+    body: str

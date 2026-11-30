@@ -88,3 +88,12 @@ def test_creates_and_closes_an_issue(client: GitHubClient) -> None:
     assert created.state == "open"
     assert [label.name for label in created.labels] == ["ready-for-agent"]
     assert (closed.number, closed.state) == (created.number, "closed")
+
+
+def test_comments_on_an_issue_and_edits_the_comment(client: GitHubClient) -> None:
+    issue = client.create_issue(REPO, NewIssue(title="Request list"))
+    comment = client.create_comment(REPO, issue.number, "A worker agent picked this up.")
+    edited = client.update_comment(REPO, comment.id, "Done: merged into build/staff-requests.")
+
+    assert comment.body == "A worker agent picked this up."
+    assert (edited.id, edited.body) == (comment.id, "Done: merged into build/staff-requests.")

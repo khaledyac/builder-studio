@@ -8,7 +8,16 @@ import httpx2
 from pydantic import BaseModel, SecretStr, TypeAdapter
 
 from studio.contracts.registry import RepoName
-from studio.github.models import Issue, IssueUpdate, NewIssue, NewRepo, OrgName, Repo
+from studio.github.models import (
+    Comment,
+    CommentBody,
+    Issue,
+    IssueUpdate,
+    NewIssue,
+    NewRepo,
+    OrgName,
+    Repo,
+)
 
 API_URL = "https://api.github.com"
 API_VERSION = "2026-03-10"
@@ -102,3 +111,12 @@ class GitHubClient(GitHubApi):
 
     def update_issue(self, repo: RepoName, number: int, update: IssueUpdate) -> Issue:
         return self._call(Issue, "PATCH", f"{self._repo(repo)}/issues/{number}", update)
+
+    def create_comment(self, repo: RepoName, number: int, body: str) -> Comment:
+        """Comments on an issue or a pull request: GitHub treats both as issues here."""
+        path = f"{self._repo(repo)}/issues/{number}/comments"
+        return self._call(Comment, "POST", path, CommentBody(body=body))
+
+    def update_comment(self, repo: RepoName, comment_id: int, body: str) -> Comment:
+        path = f"{self._repo(repo)}/issues/comments/{comment_id}"
+        return self._call(Comment, "PATCH", path, CommentBody(body=body))

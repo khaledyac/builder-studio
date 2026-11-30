@@ -4,10 +4,10 @@ IAP sends an ES256-signed JWT in the `x-goog-iap-jwt-assertion` header. `IapVeri
 signature against IAP's public keys, then its audience, issuer and expiry, and returns the user.
 """
 
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 import jwt
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from studio.common.settings import Environment
@@ -16,10 +16,20 @@ from studio.contracts.common import UserId
 IAP_ISSUER = "https://cloud.google.com/iap"
 ALGORITHM = "ES256"
 CLOCK_SKEW_SECONDS = 30
+REQUIRED_CLAIMS = ["exp", "iat", "aud", "iss", "sub"]
 
-type RefusalReason = Literal["unknown_key", "signature", "expired", "audience", "issuer"]
+type RefusalReason = Literal[
+    "missing",
+    "invalid",
+    "unknown_key",
+    "keys_unavailable",
+    "signature",
+    "expired",
+    "audience",
+    "issuer",
+]
 
-# The first entry the error is an instance of gives the reason.
+# The first entry the error is an instance of gives the reason. Any other error is "invalid".
 _REASONS: dict[type[jwt.PyJWTError], RefusalReason] = {
     jwt.InvalidSignatureError: "signature",
     jwt.ExpiredSignatureError: "expired",
@@ -66,7 +76,10 @@ class IapSettings(BaseSettings):
 
 
 def _reason(error: jwt.PyJWTError) -> RefusalReason:
-    return next(reason for kind, reason in _REASONS.items() if isinstance(error, kind))
+    for kind, reason in _REASONS.items():
+        if isinstance(error, kind):
+            return reason
+    return "invalid"
 
 
 class IapVerifier:
@@ -84,29 +97,44 @@ class IapVerifier:
         trusted_locally = local_keys if settings.env == "local" else None
         self._key_sets = [keys for keys in (trusted_locally, iap_keys) if keys is not None]
 
-    def verify(self, token: str) -> IapIdentity:
-        kid = jwt.get_unverified_header(token)["kid"]
+    def verify(self, token: str | None) -> IapIdentity:
+        """The user the token vouches for. Raises `IapRefused` when any check fails."""
+        if not token:
+            raise IapRefused("missing")
         try:
-            claims = jwt.decode(
-                token,
-                self._signing_key(kid),
-                algorithms=[ALGORITHM],
-                audience=self._settings.audience,
-                issuer=self._settings.issuer,
-                leeway=CLOCK_SKEW_SECONDS,
-            )
-        except tuple(_REASONS) as error:
+            claims = self._verified_claims(token)
+        except jwt.PyJWTError as error:
             raise IapRefused(_reason(error)) from error
-        return IapIdentity(
-            user_id=claims["sub"].rpartition(":")[2],
-            email=claims["email"],
-            groups=claims.get(self._settings.groups_claim, ()),
+        # IAP prefixes the subject: with Workforce Identity Federation, `sts.google.com:<ID>`.
+        user_id = claims["sub"].rpartition(":")[2]
+        groups = claims.get(self._settings.groups_claim, ())
+        try:
+            return IapIdentity.model_validate(
+                {"user_id": user_id, "email": claims.get("email"), "groups": groups}
+            )
+        except ValidationError as error:
+            raise IapRefused("invalid") from error
+
+    def _verified_claims(self, token: str) -> dict[str, Any]:
+        kid = jwt.get_unverified_header(token).get("kid")
+        if kid is None:
+            raise IapRefused("invalid")
+        return jwt.decode(
+            token,
+            self._signing_key(kid),
+            algorithms=[ALGORITHM],
+            audience=self._settings.audience,
+            issuer=self._settings.issuer,
+            leeway=CLOCK_SKEW_SECONDS,
+            options={"require": REQUIRED_CLAIMS},
         )
 
     def _signing_key(self, kid: str) -> jwt.PyJWK:
         for keys in self._key_sets:
             try:
                 return keys.get_signing_key(kid)
+            except jwt.PyJWKClientConnectionError as error:
+                raise IapRefused("keys_unavailable") from error
             except jwt.PyJWKClientError:
                 continue
         raise IapRefused("unknown_key")

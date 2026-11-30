@@ -62,8 +62,8 @@ def sign(payload: dict[str, object] | None = None, key: SigningKey = IAP_KEY) ->
     return jwt.encode(payload or claims(), key.private, algorithm="ES256", headers={"kid": key.kid})
 
 
-def verifier(env: Environment = "prod") -> IapVerifier:
-    settings = IapSettings(env=env, audience=AUDIENCE)
+def verifier(env: Environment = "prod", groups_claim: str = "groups") -> IapVerifier:
+    settings = IapSettings(env=env, audience=AUDIENCE, groups_claim=groups_claim)
     return IapVerifier(settings, iap_keys=Keys(IAP_KEY), local_keys=Keys(LOCAL_KEY))
 
 
@@ -126,3 +126,71 @@ def test_the_local_key_is_refused_outside_local(env: Environment) -> None:
         verifier(env=env).verify(sign(key=LOCAL_KEY))
 
     assert refused.value.reason == "unknown_key"
+
+
+def test_the_groups_come_from_the_configured_claim() -> None:
+    token = sign(claims(groups=None, okta_groups=["retail-owners"]))
+
+    assert verifier(groups_claim="okta_groups").verify(token).groups == ("retail-owners",)
+
+
+def test_a_token_without_the_groups_claim_gives_no_groups() -> None:
+    # IAP with Workforce Identity Federation passes no custom IdP claims: no groups, no roles.
+    assert verifier().verify(sign(claims(groups=None))).groups == ()
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        pytest.param({"exp": None}, id="never expires"),
+        pytest.param({"email": None}, id="no email"),
+        pytest.param({"sub": "sts.google.com:not/an-okta-id"}, id="not an Okta user ID"),
+        pytest.param({"groups": "studio-builders"}, id="groups not a list"),
+    ],
+)
+def test_a_token_with_missing_or_malformed_claims_is_refused(changes: dict[str, object]) -> None:
+    with pytest.raises(IapRefused) as refused:
+        verifier().verify(sign(claims(**changes)))
+
+    assert refused.value.reason == "invalid"
+
+
+@pytest.mark.parametrize("token", [None, ""], ids=["no header", "empty header"])
+def test_a_request_without_a_token_is_refused(token: str | None) -> None:
+    with pytest.raises(IapRefused) as refused:
+        verifier().verify(token)
+
+    assert refused.value.reason == "missing"
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        pytest.param("not-a-jwt", id="not a JWT"),
+        pytest.param(
+            jwt.encode(claims(), "", algorithm="none", headers={"kid": IAP_KEY.kid}), id="unsigned"
+        ),
+        pytest.param(jwt.encode(claims(), IAP_KEY.private, algorithm="ES256"), id="no key ID"),
+    ],
+)
+def test_a_token_that_is_not_a_signed_jwt_is_refused(token: str) -> None:
+    with pytest.raises(IapRefused) as refused:
+        verifier().verify(token)
+
+    assert refused.value.reason == "invalid"
+
+
+class Unreachable:
+    """A key set whose endpoint can't be reached."""
+
+    def get_signing_key(self, kid: str) -> jwt.PyJWK:
+        raise jwt.PyJWKClientConnectionError(f"can't fetch {kid}")
+
+
+def test_a_token_is_refused_when_the_keys_cannot_be_fetched() -> None:
+    settings = IapSettings(env="prod", audience=AUDIENCE)
+
+    with pytest.raises(IapRefused) as refused:
+        IapVerifier(settings, iap_keys=Unreachable()).verify(sign())
+
+    assert refused.value.reason == "keys_unavailable"

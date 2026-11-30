@@ -213,3 +213,14 @@ def test_a_retry_after_delivery_is_dropped_too(harness: Harness) -> None:
     harness.advance(timedelta(0))
 
     assert harness.delivered() == [step]
+
+
+def test_steps_with_different_keys_are_each_delivered(harness: Harness) -> None:
+    # Keys may hold "." and ":", which Cloud Tasks task names can't.
+    steps = [agent_step(key) for key in ("s-7f3a9c:msg-42.1", "s-7f3a9c_msg-42_1")]
+
+    for step in steps:
+        harness.queue.enqueue(step)
+    harness.advance(timedelta(0))
+
+    assert harness.delivered() == steps

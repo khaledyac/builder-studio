@@ -1,5 +1,6 @@
 """The Cloud Tasks queue: one HTTP task per step, called with an OIDC token."""
 
+import hashlib
 import logging
 import re
 from collections.abc import Callable
@@ -33,6 +34,17 @@ def _utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+def _task_id(key: str) -> str:
+    """The task ID for an idempotency key: the same key always gives the same ID.
+
+    Task IDs allow only letters, digits, "-" and "_", so "." and ":" become "_". A hash of the
+    whole key goes first: it keeps apart two keys that differ only there, and spreads the IDs
+    evenly, as Cloud Tasks recommends for named tasks.
+    """
+    digest = hashlib.sha256(key.encode()).hexdigest()[:16]
+    return f"{digest}-{re.sub(r'[.:]', '_', key)}"
+
+
 class CloudTasksQueue:
     def __init__(
         self,
@@ -51,7 +63,7 @@ class CloudTasksQueue:
             settings.project, settings.location, settings.queue
         )
         task = tasks_v2.Task(
-            name=f"{parent}/tasks/{re.sub(r'[.:]', '_', step.idempotency_key)}",
+            name=f"{parent}/tasks/{_task_id(step.idempotency_key)}",
             schedule_time=self._now() + delay,
             http_request=tasks_v2.HttpRequest(
                 http_method=tasks_v2.HttpMethod.POST,

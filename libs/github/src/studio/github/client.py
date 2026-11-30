@@ -13,6 +13,17 @@ API_URL = "https://api.github.com"
 API_VERSION = "2026-03-10"
 
 
+class GitHubError(Exception):
+    """GitHub answered with a status other than 2xx, such as 404 or 422."""
+
+    def __init__(self, response: httpx2.Response) -> None:
+        self.status_code = response.status_code
+        request = response.request
+        super().__init__(
+            f"{request.method} {request.url} returned {response.status_code}: {response.text}"
+        )
+
+
 class GitHubApi:
     """What every GitHub caller shares: the API's headers, its errors, and response parsing.
 
@@ -55,6 +66,8 @@ class GitHubApi:
     ) -> M:
         payload = None if body is None else body.model_dump(mode="json", exclude_none=True)
         response = self._http.request(method, path, json=payload)
+        if not response.is_success:
+            raise GitHubError(response)
         return model.model_validate_json(response.content)
 
 

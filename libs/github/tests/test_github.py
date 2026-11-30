@@ -10,7 +10,7 @@ import httpx2
 import pytest
 from pydantic import SecretStr
 
-from studio.github.client import GitHubClient
+from studio.github.client import GitHubClient, GitHubError
 from studio.github.fixtures import REDACTED
 from studio.github.models import NewRepo
 
@@ -34,3 +34,10 @@ def test_creates_and_reads_a_repo(client: GitHubClient) -> None:
     assert created.default_branch == "main"
     assert created.clone_url == "https://github.com/builder-studio-sandbox/holiday-planner.git"
     assert read == created
+
+
+def test_reading_a_missing_repo_raises_not_found(client: GitHubClient) -> None:
+    with pytest.raises(GitHubError, match="Not Found") as error:
+        client.get_repo(f"{ORG}/no-such-app")
+
+    assert error.value.status_code == 404

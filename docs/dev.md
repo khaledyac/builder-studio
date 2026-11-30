@@ -74,6 +74,39 @@ with log_context(user_id="u-1", app_id="a-1", session_id="s-1"):
 - **Tracing:** when `OTEL_EXPORTER_OTLP_ENDPOINT` holds a collector's base URL, spans go to its `/v1/traces`. When it's unset, nothing is exported. The service's own health check isn't traced.
 - **Health:** `GET /health`. Not `/healthz`, because Cloud Run reserves paths that end in `z`.
 
+### Who sent the request: the IAP helper
+
+A service behind IAP gets the user from the token IAP signs into each request, in the `x-goog-iap-jwt-assertion` header:
+
+```python
+from typing import Annotated
+
+from fastapi import Depends
+
+from studio.common.iap import IapIdentity, IapSettings, IapVerifier
+
+iap = IapVerifier.from_settings(IapSettings())
+
+
+@app.get("/me")
+def me(identity: Annotated[IapIdentity, Depends(iap.identity)]) -> IapIdentity:
+    return identity
+```
+
+- **Checks:** the ES256 signature against IAP's public keys, then the audience, the issuer and the expiry, with 30 seconds of clock skew, as [Google's guide](https://cloud.google.com/iap/docs/signed-headers-howto) says. The keys come from `https://www.gstatic.com/iap/verify/public_key-jwk`, and are cached.
+- **Identity:** `IapIdentity` holds `user_id`, `email` and `groups`. The user ID is the `sub` claim without IAP's prefix (`sts.google.com:` with Workforce Identity Federation), and must be a `UserId` from the contracts: an Okta user ID. A token without an email is refused: with Workforce Identity Federation, IAP adds the email only when the provider maps `google.email=assertion.email`. A token without the groups claim gives no groups.
+- **Refusals:** `iap.verify(token)` raises `IapRefused`, and its `reason` names the check that failed: `missing`, `invalid`, `unknown_key`, `keys_unavailable`, `signature`, `expired`, `audience` or `issuer`. The dependency answers 401 and logs the reason, never the token.
+- **Tests:** pass your own keys to `IapVerifier(settings, iap_keys=..., local_keys=...)`. Anything with a `get_signing_key(kid)` method will do, like `jwt.PyJWKClient`. Make the keys in the test, and never commit one.
+
+| Variable | What it holds |
+|---|---|
+| `IAP_AUDIENCE` | Required. The backend's signed header JWT audience: `/projects/<project number>/global/backendServices/<backend service ID>`. |
+| `IAP_GROUPS_CLAIM` | The claim that carries the Okta groups. `groups` by default. Step 08 confirms the real one. |
+| `IAP_ISSUER` | `https://cloud.google.com/iap` by default. |
+| `IAP_LOCAL_JWKS_URL` | Where the local stand-in for IAP serves its public key. Used only when `ENV=local`. |
+
+Locally, there's no IAP, so a stand-in signs the tokens with a key of its own. It makes the key pair when it starts, keeps the private half in memory, and serves the public half as a JWK set, in the same format as IAP's `public_key-jwk`. Point `IAP_LOCAL_JWKS_URL` at that URL. Its tokens carry the same claims as IAP's: `iss`, `aud` (the service's `IAP_AUDIENCE`), `iat`, `exp`, `sub` (`sts.google.com:<Okta user ID>`), `email` and the groups claim. Their header names the key's `kid`. The helper trusts that key only when `ENV=local`, so a token signed locally is refused everywhere else, and no key is ever written to disk or committed.
+
 ## Contracts
 
 The Pydantic models in `contracts/` are the source of truth for `need.yml`, `app.yaml`, registry records, agent steps, events, UI events and the workspace API. `contracts/generated/` holds the JSON Schemas, the OpenAPI and the TypeScript types made from them. Never edit it by hand.

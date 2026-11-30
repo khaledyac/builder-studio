@@ -183,10 +183,12 @@ def test_authenticates_as_the_app_with_a_short_lived_jwt(
 
     assert len(transport.requests) == 2
     for sent in transport.requests:
-        scheme, token = sent.headers["Authorization"].split(" ")
+        scheme, signed = sent.headers["Authorization"].split(" ")
         # Checks the RS256 signature with the app's public key, the issuer, and that the JWT is
         # valid now: issued in the past, not yet expired.
-        claims = jwt.decode(token, private_key.public_key(), algorithms=["RS256"], issuer=client_id)
+        claims = jwt.decode(
+            signed, private_key.public_key(), algorithms=["RS256"], issuer=client_id
+        )
         assert scheme == "Bearer"
         # GitHub refuses a JWT that expires more than 10 minutes into the future.
         assert claims["exp"] <= time.time() + 600

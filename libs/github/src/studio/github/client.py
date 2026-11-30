@@ -1,4 +1,4 @@
-"""The GitHub REST API, called with an installation token."""
+"""The GitHub REST API: `GitHubClient` calls it with an installation token from `GitHubApp`."""
 
 from collections.abc import Callable
 from types import TracebackType

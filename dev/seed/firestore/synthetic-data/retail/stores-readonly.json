@@ -1,0 +1,23 @@
+{
+  "S001": {
+    "store_id": "S001",
+    "name": "Riverside",
+    "region": "North",
+    "format": "supermarket",
+    "opened_on": "2014-03-12"
+  },
+  "S002": {
+    "store_id": "S002",
+    "name": "Old Town",
+    "region": "South",
+    "format": "convenience",
+    "opened_on": "2019-09-02"
+  },
+  "S003": {
+    "store_id": "S003",
+    "name": "Harbour Gate",
+    "region": "West",
+    "format": "hypermarket",
+    "opened_on": "2008-05-21"
+  }
+}

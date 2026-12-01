@@ -1,0 +1,30 @@
+{
+  "P0001": {
+    "sku": "P0001",
+    "name": "Oat drink 1 L",
+    "category": "Dairy alternatives",
+    "unit_price_cents": 189,
+    "currency": "EUR"
+  },
+  "P0002": {
+    "sku": "P0002",
+    "name": "Sourdough loaf 500 g",
+    "category": "Bakery",
+    "unit_price_cents": 329,
+    "currency": "EUR"
+  },
+  "P0003": {
+    "sku": "P0003",
+    "name": "Ground coffee 250 g",
+    "category": "Hot drinks",
+    "unit_price_cents": 459,
+    "currency": "EUR"
+  },
+  "P0004": {
+    "sku": "P0004",
+    "name": "Sparkling water 6 x 1.5 L",
+    "category": "Soft drinks",
+    "unit_price_cents": 299,
+    "currency": "EUR"
+  }
+}

@@ -5,8 +5,10 @@ document IDs to documents.
 """
 
 import json
+import re
+from datetime import date
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import pytest
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -40,12 +42,39 @@ class Domain(SeedDocument):
     """The Domain Owner."""
 
 
+class Store(SeedDocument):
+    """A row of the synthetic data behind the retail domain's `stores-readonly` connector."""
+
+    store_id: str
+    name: str
+    region: str
+    format: Literal["hypermarket", "supermarket", "convenience"]
+    opened_on: date
+
+
+class Product(SeedDocument):
+    """A row of the synthetic data behind the retail domain's `products-readonly` connector."""
+
+    sku: str
+    name: str
+    category: str
+    unit_price_cents: Annotated[int, Field(gt=0)]
+    currency: Literal["EUR"]
+
+
 COLLECTIONS: dict[str, tuple[type[BaseModel], str]] = {
     "users": (User, "user_id"),
     "domains": (Domain, "domain"),
     "registry": (RegistryRecord, "app_id"),
+    "synthetic-data/retail/stores-readonly": (Store, "store_id"),
+    "synthetic-data/retail/products-readonly": (Product, "sku"),
 }
 """Each seed collection's model, and the field that holds a document's own ID."""
+
+EMAIL = re.compile(r"[\w.+-]+@([\w-]+(?:\.[\w-]+)+)")
+OKTA_USER_ID = re.compile(r"\b00u\w+")
+MADE_UP_USER_ID = re.compile(r"00useed[a-z0-9]{13}")
+"""An Okta user ID is `00u` and 17 more characters. The seed's start with `00useed`."""
 
 
 def raw(collection: str) -> dict[str, Any]:
@@ -55,6 +84,16 @@ def raw(collection: str) -> dict[str, Any]:
 
 def read[T: BaseModel](collection: str, model: type[T]) -> dict[str, T]:
     return {key: model.model_validate(document) for key, document in raw(collection).items()}
+
+
+def seed_files() -> list[Path]:
+    return sorted(FIRESTORE.rglob("*.json"))
+
+
+def test_every_seed_file_is_checked_against_a_model() -> None:
+    collections = [file.relative_to(FIRESTORE).with_suffix("").as_posix() for file in seed_files()]
+
+    assert sorted(collections) == sorted(COLLECTIONS)
 
 
 @pytest.mark.parametrize(
@@ -96,3 +135,18 @@ def test_the_retail_domain_belongs_to_the_domain_owner() -> None:
     retail = read("domains", Domain)["retail"]
 
     assert users[retail.owner].handle == "domain-owner"
+
+
+def test_every_email_address_is_at_the_domain_reserved_for_examples() -> None:
+    text = "".join(file.read_text() for file in seed_files())
+
+    assert {address.group(1) for address in EMAIL.finditer(text)} == {"example.com"}
+
+
+def test_every_okta_user_id_is_made_up() -> None:
+    text = "".join(file.read_text() for file in seed_files())
+
+    user_ids = set(OKTA_USER_ID.findall(text))
+
+    assert user_ids
+    assert [user_id for user_id in user_ids if not MADE_UP_USER_ID.fullmatch(user_id)] == []

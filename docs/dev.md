@@ -19,7 +19,7 @@ This installs the Python packages (`uv sync`), the web packages (`npm ci`) and t
 | Command | What it does |
 |---|---|
 | `task lint` | ruff, the ruff format check, pyright (strict), ESLint and the TypeScript check |
-| `task test` | pytest for every workspace package, and Vitest for `web/` |
+| `task test` | pytest for every workspace package and `dev/`, and Vitest for `web/` |
 | `task fmt` | formats the Python code, and auto-fixes lint findings in the Python and web code |
 | `task secrets` | proves the secret scanners catch a fake secret, then scans the current branch's history |
 | `task audit` | pip-audit on the locked Python packages, and npm audit (high and critical) |
@@ -28,7 +28,7 @@ This installs the Python packages (`uv sync`), the web packages (`npm ci`) and t
 | `task contracts-gen` | regenerates the JSON Schemas, the OpenAPI and the TypeScript types from the contracts |
 | `task contracts-check` | checks the contract examples, then fails if the generated files drift from the contracts |
 | `task github-record` | records the GitHub client's test fixtures from the sandbox org (step 04) |
-| `task dev` | starts the local stack, and waits until every service is healthy. See [Local stack](#local-stack) |
+| `task dev` | starts the local stack, waits until every service is healthy, and loads the seed data. See [Local stack](#local-stack) |
 | `task dev-down` | stops the local stack, and removes its containers, volumes and network |
 | `task dev-logs` | shows the local stack's logs. Pass options after `--`, as in `task dev-logs -- --follow pubsub` |
 | `task test-integration` | runs the integration tests in `tests/integration/` against the local stack |
@@ -41,7 +41,7 @@ This installs the Python packages (`uv sync`), the web packages (`npm ci`) and t
 The top-level folders follow `AGENTS.md`. Each one arrives with the first step that needs it: `contracts/` in step 02, `dev/` in step 03, `infra/` in step 06, `workspace/` in step 13, `services/` from step 14, and `jobs/` in steps 25 and 28.
 
 - **Contracts:** `contracts/` holds the Pydantic models every service builds against, and the files generated from them. See [Contracts](#contracts).
-- **Local stack:** `dev/` holds the Docker Compose file that `task dev` runs, and the code of any stand-in the stack builds. See [Local stack](#local-stack).
+- **Local stack:** `dev/` holds the Docker Compose file that `task dev` runs, the seed data it loads, and the code of any stand-in the stack builds. See [Local stack](#local-stack).
 - **Python:** one uv workspace, with the contracts and one package per lib, service and job (`libs/*`, `services/*`, `jobs/*`). To add one, create its folder with a `pyproject.toml`, and the workspace picks it up. Libraries share the `studio` namespace, so `libs/common` is imported as `studio.common` ([ADR 0001](adr/0001-monorepo-and-stack.md)).
 - **Web:** the UI lives in `web/`, with its own `Taskfile.yml` that the root one includes as `web:`.
 - **Repo tooling tests:** `tests/tooling/` tests the tooling itself. For now that's the secret-scanner self-test, which `task secrets` runs.
@@ -203,7 +203,7 @@ queue.enqueue(step, timedelta(seconds=30))  # without a delay, the step goes now
 
 ## Local stack
 
-`task dev` runs the platform's local stack in Docker, from `dev/compose.yaml`, and waits until every service is healthy. It needs no cloud access and no credentials.
+`task dev` runs the platform's local stack in Docker, from `dev/compose.yaml`, waits until every service is healthy, then loads the [seed data](#seed-data). It needs no cloud access and no credentials.
 
 | Service | What it is | Default address |
 |---|---|---|
@@ -213,12 +213,12 @@ queue.enqueue(step, timedelta(seconds=30))  # without a delay, the step goes now
 
 Both emulators are Google's own, from one pinned image. The Pub/Sub emulator starts from its own launcher, because its only gcloud command is in beta ([ADR 0008](adr/0008-pubsub-emulator.md)).
 
-The first `task dev` downloads about 400 MB of images. With the images downloaded, it took 4 to 18 seconds over five runs on an Apple M3 laptop, with Docker Desktop on 4 CPUs, and up to 36 seconds while other builds kept the laptop busy. The budget is 2 minutes, and `tests/integration/test_stack.py` checks it.
+The first `task dev` downloads about 400 MB of images. With the images downloaded, it took 4 to 18 seconds over five runs on an Apple M3 laptop, with Docker Desktop on 4 CPUs, and up to 36 seconds while other builds kept the laptop busy. Loading the seed data adds a few seconds: with it, three runs took 10 to 15 seconds on the same laptop, beside other agents' stacks. The budget is 2 minutes, and `tests/integration/test_stack.py` checks it.
 
 ### Run, debug and reset
 
 ```bash
-task dev               # start the stack, and wait until it's healthy
+task dev               # start the stack, wait until it's healthy, and load the seed data
 task test-integration  # run the integration tests against it
 task dev-down          # stop it, and remove its containers, volumes and network
 ```
@@ -228,13 +228,47 @@ To debug:
 - `task dev-logs -- --follow pubsub` follows one service's logs. Leave out the service for all of them.
 - `docker compose --file dev/compose.yaml ps` shows each service's state and health.
 - `docker compose --file dev/compose.yaml exec valkey valkey-cli` opens a Valkey shell.
-- To point a script or a Python shell at the emulators, set the variables Google's client libraries read. Any project ID works.
+- To point a script or a Python shell at the emulators, set the variables Google's client libraries read. The emulators accept any project ID, and the seed data is in `builder-studio-local`.
 
   ```bash
-  export FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 PUBSUB_EMULATOR_HOST=127.0.0.1:8085
+  export FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 PUBSUB_EMULATOR_HOST=127.0.0.1:8085 GOOGLE_CLOUD_PROJECT=builder-studio-local
   ```
 
-To reset the stack, run `task dev-down`, then `task dev`. The emulators keep their data in memory and Valkey saves nothing to disk, so the stack always starts empty.
+To reset the stack, run `task dev-down`, then `task dev`. The emulators keep their data in memory and Valkey saves nothing to disk, so the stack starts again from the seed data.
+
+### Seed data
+
+Once the stack is healthy, `task dev` loads a small starting point into the Firestore emulator: a builder, a Domain Owner, the `retail` domain, a draft app and a synthetic data sample. The `seed` service does it. It runs `dev/seed/load.py` in a stock Python image, inside the stack's network, then exits. Its profile keeps `docker compose up` from starting it. Running `task dev` on a running stack writes the seed documents again, and leaves the others alone.
+
+Each JSON file in `dev/seed/firestore/` is a collection, named by its path, that maps document IDs to documents. They all go into the project `builder-studio-local`:
+
+| Collection | What's in it | Document ID |
+|---|---|---|
+| `users` | the builder and the Domain Owner: their Okta user ID, handle, name, email and Okta groups | Okta user ID |
+| `domains` | the `retail` domain, and its Domain Owner | domain ID |
+| `registry` | the draft app, `shelf-gaps`: a registry record from the contracts, in its JSON form | app ID |
+| `synthetic-data/retail/stores-readonly` | made-up stores, behind the retail domain's `stores-readonly` connector | store ID |
+| `synthetic-data/retail/products-readonly` | made-up products, behind its `products-readonly` connector | SKU |
+
+Architecture §2 keeps sessions, conversations and the registry in Firestore. The steps that build them add their own collections, and may rename these.
+
+Each seed user has a short handle to pick them by: `builder` or `domain-owner`. `dev/seed/firestore/users.json` maps each Okta user ID to the user:
+
+```json
+{
+  "00useedbuilder000001": {
+    "user_id": "00useedbuilder000001",
+    "handle": "builder",
+    "name": "Bea Builder",
+    "email": "bea.builder@example.com",
+    "groups": ["builder-studio-builders"]
+  }
+}
+```
+
+The group names are placeholders until step 04 gets the real Okta groups.
+
+To change the seed, edit the files, then run `task test` and `task dev`. `task test` checks each document against its model, and the draft app against the contracts' `RegistryRecord`. The repo is public, so the seed stays synthetic: made-up names, email addresses at `example.com`, and Okta user IDs that start with `00useed`. `task test` checks the email addresses and the IDs. `tests/integration/test_seed.py` reads the seed back from the emulator.
 
 ### Several stacks side by side
 
@@ -262,7 +296,7 @@ The integration tests read the same variables, so they reach your stack. `task d
 
 More services join the stack over time, starting with the fake Trust Layer, the seed data and the IAP stand-in. For each new service:
 
-1. **Service:** add it to `dev/compose.yaml` with a health check (`<<: *healthcheck` and a `test`), so that `task dev` waits for it. If the stack builds its image, its code and `Dockerfile` go in `dev/<service>/`.
+1. **Service:** add it to `dev/compose.yaml` with a health check (`<<: *healthcheck` and a `test`), so that `task dev` waits for it. If the stack builds its image, its code and `Dockerfile` go in `dev/<service>/`. A one-shot service, like `seed`, needs no health check: give it a profile, so that `up` leaves it out, and run it from `task dev` with `docker compose run --rm`.
 2. **Port:** publish it on 127.0.0.1 through a variable of its own, with a default, as in `"127.0.0.1:${DEV_TRUST_LAYER_PORT:-8090}:8080"`. Don't hard-code a host port or set `container_name`, or two stacks can't run side by side. Add the variable to the table above.
 3. **Integration tests:** put them in `tests/integration/test_<service>.py`. Add the port to `Stack` in `tests/integration/conftest.py`, with the same default as in `dev/compose.yaml`, and a fixture there that connects to the service. Tests anywhere else run in `task test`, without the stack.
 

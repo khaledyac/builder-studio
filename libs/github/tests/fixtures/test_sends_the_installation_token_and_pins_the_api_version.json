@@ -1,0 +1,22 @@
+[
+  {
+    "request": {
+      "method": "GET",
+      "url": "https://api.github.com/repos/builder-studio-sandbox/staff-requests"
+    },
+    "response": {
+      "status": 200,
+      "body": {
+        "id": 700001,
+        "node_id": "R_fixture_staff_requests",
+        "name": "staff-requests",
+        "full_name": "builder-studio-sandbox/staff-requests",
+        "private": true,
+        "visibility": "private",
+        "default_branch": "main",
+        "html_url": "https://github.com/builder-studio-sandbox/staff-requests",
+        "clone_url": "https://github.com/builder-studio-sandbox/staff-requests.git"
+      }
+    }
+  }
+]

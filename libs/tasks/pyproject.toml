@@ -1,0 +1,22 @@
+[project]
+name = "studio-tasks"
+version = "0.1.0"
+description = "Builder Studio agent steps: one interface to queue them, on Cloud Tasks or over local HTTP."
+requires-python = ">=3.14,<3.15"
+dependencies = [
+  "google-cloud-tasks>=2.26.0",
+  "httpx2>=2.16.2",
+  "pydantic>=2.14.4",
+  "pydantic-settings>=2.16.3",
+  "studio-contracts",
+]
+
+[tool.uv.sources]
+studio-contracts = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "studio.tasks"

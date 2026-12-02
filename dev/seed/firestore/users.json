@@ -1,0 +1,16 @@
+{
+  "00useedbuilder000001": {
+    "user_id": "00useedbuilder000001",
+    "handle": "builder",
+    "name": "Bea Builder",
+    "email": "bea.builder@example.com",
+    "groups": ["builder-studio-builders"]
+  },
+  "00useeddomainowner01": {
+    "user_id": "00useeddomainowner01",
+    "handle": "domain-owner",
+    "name": "Otto Owner",
+    "email": "otto.owner@example.com",
+    "groups": ["builder-studio-domain-owners"]
+  }
+}

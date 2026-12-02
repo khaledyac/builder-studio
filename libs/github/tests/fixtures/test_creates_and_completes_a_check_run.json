@@ -1,0 +1,85 @@
+[
+  {
+    "request": {
+      "method": "POST",
+      "url": "https://api.github.com/repos/builder-studio-sandbox/staff-requests/check-runs",
+      "body": {
+        "name": "code-review",
+        "head_sha": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+        "status": "in_progress"
+      }
+    },
+    "response": {
+      "status": 201,
+      "body": {
+        "id": 1200001,
+        "node_id": "CR_fixture_check_run_1",
+        "name": "code-review",
+        "head_sha": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+        "external_id": "",
+        "status": "in_progress",
+        "conclusion": null,
+        "started_at": "2026-11-30T10:45:00Z",
+        "completed_at": null,
+        "output": {
+          "title": null,
+          "summary": null,
+          "text": null,
+          "annotations_count": 0
+        },
+        "check_suite": {
+          "id": 1300001
+        },
+        "app": {
+          "slug": "builder-studio-sandbox-app",
+          "name": "Builder Studio (sandbox)"
+        },
+        "html_url": "https://github.com/builder-studio-sandbox/staff-requests/runs/1200001",
+        "details_url": "https://github.com/builder-studio-sandbox/staff-requests/runs/1200001"
+      }
+    }
+  },
+  {
+    "request": {
+      "method": "PATCH",
+      "url": "https://api.github.com/repos/builder-studio-sandbox/staff-requests/check-runs/1200001",
+      "body": {
+        "status": "completed",
+        "conclusion": "failure",
+        "output": {
+          "title": "1 finding",
+          "summary": "The request form doesn't ask for a reason, as the spec says."
+        }
+      }
+    },
+    "response": {
+      "status": 200,
+      "body": {
+        "id": 1200001,
+        "node_id": "CR_fixture_check_run_1",
+        "name": "code-review",
+        "head_sha": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+        "external_id": "",
+        "status": "completed",
+        "conclusion": "failure",
+        "started_at": "2026-11-30T10:45:00Z",
+        "completed_at": "2026-11-30T10:48:00Z",
+        "output": {
+          "title": "1 finding",
+          "summary": "The request form doesn't ask for a reason, as the spec says.",
+          "text": null,
+          "annotations_count": 0
+        },
+        "check_suite": {
+          "id": 1300001
+        },
+        "app": {
+          "slug": "builder-studio-sandbox-app",
+          "name": "Builder Studio (sandbox)"
+        },
+        "html_url": "https://github.com/builder-studio-sandbox/staff-requests/runs/1200001",
+        "details_url": "https://github.com/builder-studio-sandbox/staff-requests/runs/1200001"
+      }
+    }
+  }
+]

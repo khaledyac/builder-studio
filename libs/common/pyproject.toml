@@ -1,7 +1,7 @@
 [project]
 name = "studio-common"
 version = "0.1.0"
-description = "Logging, settings, telemetry and health helpers shared by every Builder Studio service."
+description = "Logging, settings, telemetry, health and IAP identity helpers shared by every Builder Studio service."
 requires-python = ">=3.14,<3.15"
 dependencies = [
   "fastapi>=0.165.0",
@@ -11,6 +11,7 @@ dependencies = [
   "opentelemetry-sdk>=1.45.2",
   "pydantic>=2.14.4",
   "pydantic-settings>=2.16.3",
+  "pyjwt[crypto]>=2.15.1",
   "studio-contracts",
 ]
 

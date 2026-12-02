@@ -1,0 +1,13 @@
+{
+  "shelf-gaps": {
+    "contract_version": "1.0.0",
+    "app_id": "shelf-gaps",
+    "owner": "00useedbuilder000001",
+    "domain": "retail",
+    "tier": 2,
+    "expires_on": "2028-11-30",
+    "repo": "builder-apps/shelf-gaps",
+    "environments": [],
+    "status": "draft"
+  }
+}

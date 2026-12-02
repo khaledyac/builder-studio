@@ -27,6 +27,21 @@ services:
       <<: *healthcheck
       test: [CMD, curl, --fail, --silent, http://127.0.0.1:8080/]
 
+  seed:
+    # One-shot: loads the seed data in dev/seed/ into the Firestore emulator, then exits.
+    # `task dev` runs it once every service is healthy. Its profile keeps `up` from starting it.
+    image: python:3.14.6-alpine3.24@sha256:26730869004e2b9c4b9ad09cab8625e81d256d1ce97e72df5520e806b1709f92
+    profiles: [seed]
+    depends_on:
+      firestore:
+        condition: service_healthy
+    environment:
+      FIRESTORE_EMULATOR_HOST: firestore:8080
+      # The emulators accept any project ID. The seed data is in this one.
+      GOOGLE_CLOUD_PROJECT: builder-studio-local
+    volumes: ["./seed:/seed:ro"]
+    command: [python, /seed/load.py]
+
   pubsub:
     image: *emulators-image
     init: true

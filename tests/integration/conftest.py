@@ -41,7 +41,7 @@ def stack() -> Stack:
 
 @pytest.fixture
 def project_id() -> str:
-    """The emulators accept any project ID."""
+    """The emulators accept any project ID. `task dev` loads the seed data into this one."""
     return "builder-studio-local"
 
 
